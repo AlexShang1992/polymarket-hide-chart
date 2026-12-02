@@ -2,6 +2,7 @@
   "use strict";
 
   const markerClass = "pm-local-round-estimate";
+  const duplicateClass = "pm-local-duplicate-round";
   const storageKey = "pm-local-round-prices-v1";
   const results = new Map();
   let sourceCache = null;
@@ -18,15 +19,52 @@
       start, end: start + duration };
   }
 
+  function isOfficialCircle(anchor) {
+    return Array.from(anchor.classList).some((name) => /^bg-pk-(green|red)-\d+(?:\/\d+)?$/.test(name));
+  }
+
+  function clearDuplicates() {
+    for (const element of document.querySelectorAll(`.${duplicateClass}`)) {
+      element.classList.remove(duplicateClass);
+    }
+  }
+
+  function syncDuplicates(bar, current) {
+    const links = Array.from(bar.querySelectorAll("a[href]"))
+      .filter((anchor) => !anchor.closest("#price-chart-container"))
+      .map((anchor) => ({ anchor, url: new URL(anchor.href), info: round(new URL(anchor.href)) }))
+      .filter(({ url, info }) => url.origin === location.origin && info?.series === current.series);
+    const officialStarts = new Set(
+      links
+        .filter(({ anchor }) => isOfficialCircle(anchor) && anchor.getClientRects().length > 0)
+        .map(({ info }) => info.start),
+    );
+    const hidden = new Set(
+      links
+        .filter(({ anchor, info }) => !isOfficialCircle(anchor) &&
+          officialStarts.has(info.start) && info.start !== current.start)
+        .map(({ anchor }) => anchor),
+    );
+    for (const element of document.querySelectorAll(`.${duplicateClass}`)) {
+      if (!hidden.has(element)) element.classList.remove(duplicateClass);
+    }
+    for (const element of hidden) {
+      if (!element.classList.contains(duplicateClass)) element.classList.add(duplicateClass);
+    }
+    return { links, officialStarts };
+  }
+
   function context() {
     const current = round(new URL(location.href));
     const chart = Array.from(document.querySelectorAll("#price-chart-container"))
       .find((element) => element.getClientRects().length > 0);
     const bar = chart?.parentElement?.parentElement;
     if (!current || !bar?.matches("div.relative.flex.flex-col")) {
+      clearDuplicates();
       globalThis.pmLocalStreaks?.update(null);
       return null;
     }
+    const { links, officialStarts } = syncDuplicates(bar, current);
 
     // Match the site's actual query, including its TWAP settings. Never
     // substitute spot prices or infer a price source from the coin alone.
@@ -59,15 +97,13 @@
     captureEnd(chart, current, template);
     globalThis.pmLocalStreaks?.update({ current, priceUrl: template, prices: results });
 
-    const candidates = Array.from(bar.querySelectorAll("a[href]"))
-      .filter((anchor) => !anchor.closest("#price-chart-container"))
-      .map((anchor) => ({ anchor, url: new URL(anchor.href), info: round(new URL(anchor.href)) }))
-      .filter(({ anchor, url, info }) => url.origin === location.origin &&
-        info?.series === current.series && info.start <= current.start &&
+    const candidates = links
+      .filter(({ anchor, info }) => info.start <= current.start &&
         info.end * 1000 <= Date.now() &&
+        !officialStarts.has(info.start) &&
         anchor.getClientRects().length > 0 &&
         // Existing native result circles are already clear; keep them intact.
-        !Array.from(anchor.classList).some((name) => /^bg-pk-(green|red)-\d+$/.test(name)))
+        !isOfficialCircle(anchor))
       .sort((a, b) => b.info.start - a.info.start);
     const candidate = candidates[0];
     if (!candidate) return null;

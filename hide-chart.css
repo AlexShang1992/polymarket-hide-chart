@@ -137,6 +137,10 @@ div.relative.flex.flex-col:has(> div > #price-chart-container) [style*="--tabs-a
   color: var(--color-pk-red-500, #f45b69);
 }
 
+.pm-local-duplicate-round {
+  display: none !important;
+}
+
 #pm-local-streak-stats {
   display: block;
   flex: 1;
