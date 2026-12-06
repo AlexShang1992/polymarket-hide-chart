@@ -11,7 +11,7 @@
   let timer = null;
   const deadline = Date.now() + 20000;
 
-  function finish() {
+  function finish(expanded = false) {
     if (done) return;
     done = true;
     observer?.disconnect();
@@ -24,6 +24,16 @@
       try {
         history.replaceState(history.state, "", window.location.pathname + window.location.search);
       } catch { /* Ignore history restriction. */ }
+    }
+    if (expanded && chrome?.runtime?.sendMessage) {
+      // Wait a short beat for Binance's fullscreen chart view to settle before docking narrow.
+      setTimeout(() => {
+        try {
+          chrome.runtime.sendMessage({ type: "pm-dock-trend-window" }, () => {
+            void chrome.runtime.lastError;
+          });
+        } catch { /* Ignore if background worker is unavailable. */ }
+      }, 250);
     }
   }
 
@@ -43,7 +53,7 @@
     const icon = document.querySelector(".coinInfoTable svg.chart-fullscreen-icon");
     if (!icon || icon.getClientRects().length === 0) return;
     if (isExpanded(icon)) {
-      finish();
+      finish(true);
       return;
     }
     // Wait between clicks in case React has not finished hydrating handlers yet.
@@ -54,7 +64,7 @@
     target.click();
     requestAnimationFrame(() => {
       const current = document.querySelector(".coinInfoTable svg.chart-fullscreen-icon");
-      if (current && isExpanded(current)) finish();
+      if (current && isExpanded(current)) finish(true);
     });
   }
 
