@@ -96,6 +96,35 @@ async function openSplitTrend(screen, mainWindowId) {
   return { ok: true, reused: false, popupId, layout };
 }
 
+async function resolveNormalWindowId(candidateId) {
+  if (Number.isInteger(candidateId)) {
+    try {
+      const win = await chrome.windows.get(candidateId);
+      if (win?.id && win.type === "normal") return win.id;
+    } catch { /* Fall through to find a normal window. */ }
+  }
+  const normalWindows = await chrome.windows.getAll({ windowTypes: ["normal"] });
+  const focused = normalWindows.find((win) => win.focused) || normalWindows[0];
+  return focused?.id ?? null;
+}
+
+async function openWorkspace(screen, candidateWindowId, period = "5m") {
+  const safePeriod = period === "15m" ? "15m" : "5m";
+  const duration = safePeriod === "15m" ? 900 : 300;
+  const slot = Math.floor(Date.now() / (duration * 1000)) * duration;
+  const polymarketUrl = `https://polymarket.com/zh/event/btc-updown-${safePeriod}-${slot}`;
+
+  let mainWindowId = await resolveNormalWindowId(candidateWindowId);
+  if (mainWindowId !== null) {
+    await chrome.tabs.create({ windowId: mainWindowId, url: polymarketUrl, active: true });
+  } else {
+    const created = await chrome.windows.create({ url: polymarketUrl, type: "normal" });
+    mainWindowId = created?.id ?? null;
+  }
+
+  return await openSplitTrend(screen, mainWindowId);
+}
+
 async function dockTrendWindow(windowId) {
   if (!Number.isInteger(windowId)) return { ok: false };
   const saved = await readState();
@@ -116,6 +145,16 @@ async function dockTrendWindow(windowId) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === "pm-open-workspace") {
+    (async () => {
+      try {
+        sendResponse(await openWorkspace(message.screen, message.mainWindowId ?? sender.tab?.windowId, message.period));
+      } catch (error) {
+        sendResponse({ ok: false, error: String(error) });
+      }
+    })();
+    return true;
+  }
   if (message?.type === "pm-open-trend-window") {
     (async () => {
       try {
