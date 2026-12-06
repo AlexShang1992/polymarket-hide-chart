@@ -35,7 +35,7 @@ function computeLayout(screen) {
 
 async function readState() {
   try {
-    const stored = await chrome.storage?.session?.get(stateKey);
+    const stored = await chrome.storage?.local?.get(stateKey);
     return stored?.[stateKey] || null;
   } catch {
     return null;
@@ -44,8 +44,8 @@ async function readState() {
 
 async function writeState(value) {
   try {
-    await chrome.storage?.session?.set({ [stateKey]: value });
-  } catch { /* Session persistence is optional. */ }
+    await chrome.storage?.local?.set({ [stateKey]: value });
+  } catch { /* Local persistence is optional. */ }
 }
 
 async function alignMain(mainWindowId, mainBounds) {
@@ -141,18 +141,51 @@ async function isPolymarketTab(tabId) {
 
 async function closeWorkspace(candidateWindowId) {
   const saved = await readState();
-  let closedPopup = false;
+  const windowsToClose = new Set();
+  const tabsToClose = new Set();
+  const closedWindows = [];
   const closedTabs = [];
 
-  if (Number.isInteger(saved?.popupId)) {
+  if (Number.isInteger(saved?.popupId)) windowsToClose.add(saved.popupId);
+
+  // Also locate any open Binance BTC_USDT popup windows even after extension reloads.
+  try {
+    const popupWindows = await chrome.windows.getAll({ populate: true, windowTypes: ["popup"] });
+    const binanceTabs = await chrome.tabs.query({
+      url: [
+        "https://www.binance.com/*/trade/BTC_USDT*",
+        "https://binance.com/*/trade/BTC_USDT*",
+      ],
+    });
+    const popupIds = new Set(popupWindows.map((win) => win.id));
+    for (const tab of binanceTabs) {
+      if (popupIds.has(tab.windowId)) windowsToClose.add(tab.windowId);
+    }
+  } catch { /* Fall back to saved popupId only. */ }
+
+  for (const winId of windowsToClose) {
     try {
-      await chrome.windows.remove(saved.popupId);
-      closedPopup = true;
+      await chrome.windows.remove(winId);
+      closedWindows.push(winId);
     } catch { /* Trend popup may already be closed. */ }
   }
 
-  const tabsToClose = new Set();
   if (Number.isInteger(saved?.pmTabId)) tabsToClose.add(saved.pmTabId);
+
+  // Locate open Polymarket BTC updown tabs even after extension reloads or switching tabs.
+  try {
+    const pmTabs = await chrome.tabs.query({
+      url: [
+        "https://polymarket.com/*/event/*-updown-*",
+        "https://www.polymarket.com/*/event/*-updown-*",
+        "https://polymarket.com/event/*-updown-*",
+        "https://www.polymarket.com/event/*-updown-*",
+      ],
+    });
+    for (const tab of pmTabs) {
+      if (Number.isInteger(tab.id)) tabsToClose.add(tab.id);
+    }
+  } catch { /* Ignore query error. */ }
 
   const mainWindowId = await resolveNormalWindowId(candidateWindowId ?? saved?.mainWindowId);
   if (mainWindowId !== null) {
@@ -173,10 +206,10 @@ async function closeWorkspace(candidateWindowId) {
   }
 
   try {
-    await chrome.storage?.session?.remove(stateKey);
+    await chrome.storage?.local?.remove(stateKey);
   } catch { /* Ignore storage cleanup failure. */ }
 
-  return { ok: true, closedPopup, closedTabs };
+  return { ok: true, closedWindows, closedTabs };
 }
 
 async function dockTrendWindow(windowId) {
