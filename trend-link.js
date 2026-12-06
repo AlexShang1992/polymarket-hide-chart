@@ -13,10 +13,18 @@
       : null;
     if (!link) return;
 
-    // Open synchronously during the user's click, before site/router handlers.
+    // Open synchronously during the user's click in a standalone popup window.
     event.preventDefault();
     event.stopImmediatePropagation();
-    window.open(destination, "_blank", "noopener,noreferrer");
+    const width = Math.min(1280, Math.max(900, Math.round(window.screen.availWidth * 0.72)));
+    const height = Math.min(820, Math.max(600, Math.round(window.screen.availHeight * 0.75)));
+    const left = Math.max(0, Math.round((window.screen.availWidth - width) / 2));
+    const top = Math.max(0, Math.round((window.screen.availHeight - height) / 2));
+    window.open(
+      destination,
+      "_blank",
+      `popup=yes,width=${width},height=${height},left=${left},top=${top},noopener,noreferrer`,
+    );
   }, true);
 
   function syncButton() {
