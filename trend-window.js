@@ -13,15 +13,18 @@ function computeLayout(screen) {
   const availWidth = Math.max(800, Math.round(finite(screen?.availWidth, 1440)));
   const availHeight = Math.max(600, Math.round(finite(screen?.availHeight, 900)));
 
-  // Match the ~21% left Binance chart + ~79% right Polymarket split.
+  // Match the ~21% visible left Binance slice + ~79% right Polymarket split.
   const sliceWidth = Math.min(440, Math.max(320, Math.round(availWidth * 0.21)));
-  // Start wide enough for Binance desktop layout so the chart fullscreen button mounts,
-  // then dock cleanly to the left slice once fullscreen chart mode is active.
+  // Start wide enough for Binance desktop layout so the chart fullscreen button mounts.
   const initialWidth = Math.min(availWidth, Math.max(960, Math.round(availWidth * 0.62)));
+  // Keep the chart window ~2x as wide as the visible slice so candles aren't squished,
+  // and tuck the left half off-screen (Chrome requires >=50% of the window on-screen).
+  const dockedWidth = sliceWidth * 2 - 8;
+  const dockedLeft = availLeft + sliceWidth - dockedWidth;
 
   return {
     initialPopup: { left: availLeft, top: availTop, width: initialWidth, height: availHeight },
-    dockedPopup: { left: availLeft, top: availTop, width: sliceWidth, height: availHeight },
+    dockedPopup: { left: dockedLeft, top: availTop, width: dockedWidth, height: availHeight },
     main: {
       state: "normal",
       left: availLeft + sliceWidth,
