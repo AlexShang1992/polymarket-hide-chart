@@ -2,7 +2,6 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <title>Polymarket · 隐藏原生曲线</title>
   <style>
     :root {
       color-scheme: light dark;
@@ -10,52 +9,52 @@
     }
     body {
       margin: 0;
-      padding: 12px;
-      width: 240px;
+      padding: 8px;
+      width: 140px;
       box-sizing: border-box;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
       background: Canvas;
       color: CanvasText;
     }
-    .title {
-      font-size: 13px;
-      font-weight: 600;
-      margin: 0 0 10px;
-      line-height: 1.4;
-    }
-    #open-workspace {
+    button {
       display: flex;
       align-items: center;
       justify-content: center;
       width: 100%;
-      padding: 9px 12px;
-      border: 1px solid color-mix(in srgb, CanvasText 18%, transparent);
-      border-radius: 8px;
-      background: #1677ff;
-      color: #fff;
+      padding: 8px 10px;
+      border: 1px solid color-mix(in srgb, CanvasText 16%, transparent);
+      border-radius: 7px;
       font: inherit;
       font-size: 13px;
       font-weight: 600;
       cursor: pointer;
     }
+    button:disabled {
+      opacity: 0.6;
+      cursor: wait;
+    }
+    #open-workspace {
+      background: #1677ff;
+      border-color: transparent;
+      color: #fff;
+    }
     #open-workspace:hover {
       background: #0958d9;
     }
-    #open-workspace:disabled {
-      opacity: 0.65;
-      cursor: wait;
+    #close-workspace {
+      background: color-mix(in srgb, CanvasText 8%, Canvas);
+      color: CanvasText;
     }
-    .hint {
-      margin: 8px 0 0;
-      font-size: 11px;
-      opacity: 0.7;
-      line-height: 1.45;
+    #close-workspace:hover {
+      background: color-mix(in srgb, CanvasText 15%, Canvas);
     }
   </style>
 </head>
 <body>
-  <p class="title">Polymarket · 隐藏原生曲线</p>
-  <button id="open-workspace" type="button">打开 5 分钟盘口 + 趋势分屏</button>
-  <p class="hint">左侧打开币安全屏 K 线，右侧打开当前 BTC 5 分钟实时局。</p>
+  <button id="open-workspace" type="button">页面+趋势</button>
+  <button id="close-workspace" type="button">关闭</button>
   <script src="popup.js"></script>
 </body>
 </html>

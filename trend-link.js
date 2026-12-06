@@ -86,6 +86,16 @@
     syncButton();
   }
 
+  if (chrome?.runtime?.onMessage) {
+    chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+      if (message?.type === "pm-ping") {
+        sendResponse({ polymarket: true });
+        return false;
+      }
+      return false;
+    });
+  }
+
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", start, { once: true });
   } else {

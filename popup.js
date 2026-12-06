@@ -1,10 +1,11 @@
 (() => {
   "use strict";
 
-  const button = document.getElementById("open-workspace");
-  if (!button) return;
+  const openButton = document.getElementById("open-workspace");
+  const closeButton = document.getElementById("close-workspace");
 
-  button.addEventListener("click", async () => {
+  async function runAction(button, type) {
+    if (!button) return;
     button.disabled = true;
     try {
       const current = await chrome.windows.getCurrent();
@@ -15,7 +16,7 @@
         availHeight: window.screen.availHeight,
       };
       await chrome.runtime.sendMessage({
-        type: "pm-open-workspace",
+        type,
         period: "5m",
         mainWindowId: current?.id ?? null,
         screen: screenInfo,
@@ -24,5 +25,8 @@
     } catch {
       button.disabled = false;
     }
-  });
+  }
+
+  openButton?.addEventListener("click", () => runAction(openButton, "pm-open-workspace"));
+  closeButton?.addEventListener("click", () => runAction(closeButton, "pm-close-workspace"));
 })();

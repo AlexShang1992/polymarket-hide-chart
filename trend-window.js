@@ -58,9 +58,10 @@ async function alignMain(mainWindowId, mainBounds) {
   } catch { /* Main window may have been closed. */ }
 }
 
-async function openSplitTrend(screen, mainWindowId) {
+async function openSplitTrend(screen, mainWindowId, pmTabId = null) {
   const layout = computeLayout(screen);
   const saved = await readState();
+  const trackedTabId = Number.isInteger(pmTabId) ? pmTabId : (Number.isInteger(saved?.pmTabId) ? saved.pmTabId : null);
   let existingId = null;
 
   if (Number.isInteger(saved?.popupId)) {
@@ -79,8 +80,8 @@ async function openSplitTrend(screen, mainWindowId) {
       focused: true,
     });
     await alignMain(mainWindowId, layout.main);
-    await writeState({ popupId: existingId, dockedPopup: layout.dockedPopup, mainWindowId });
-    return { ok: true, reused: true, popupId: existingId, layout };
+    await writeState({ popupId: existingId, dockedPopup: layout.dockedPopup, mainWindowId, pmTabId: trackedTabId });
+    return { ok: true, reused: true, popupId: existingId, pmTabId: trackedTabId, layout };
   }
 
   await alignMain(mainWindowId, layout.main);
@@ -91,9 +92,9 @@ async function openSplitTrend(screen, mainWindowId) {
   });
   const popupId = created?.id ?? null;
   if (popupId !== null) {
-    await writeState({ popupId, dockedPopup: layout.dockedPopup, mainWindowId, pendingDock: true });
+    await writeState({ popupId, dockedPopup: layout.dockedPopup, mainWindowId, pmTabId: trackedTabId, pendingDock: true });
   }
-  return { ok: true, reused: false, popupId, layout };
+  return { ok: true, reused: false, popupId, pmTabId: trackedTabId, layout };
 }
 
 async function resolveNormalWindowId(candidateId) {
@@ -115,14 +116,67 @@ async function openWorkspace(screen, candidateWindowId, period = "5m") {
   const polymarketUrl = `https://polymarket.com/zh/event/btc-updown-${safePeriod}-${slot}`;
 
   let mainWindowId = await resolveNormalWindowId(candidateWindowId);
+  let pmTabId = null;
   if (mainWindowId !== null) {
-    await chrome.tabs.create({ windowId: mainWindowId, url: polymarketUrl, active: true });
+    const tab = await chrome.tabs.create({ windowId: mainWindowId, url: polymarketUrl, active: true });
+    pmTabId = tab?.id ?? null;
   } else {
     const created = await chrome.windows.create({ url: polymarketUrl, type: "normal" });
     mainWindowId = created?.id ?? null;
+    pmTabId = created?.tabs?.[0]?.id ?? null;
   }
 
-  return await openSplitTrend(screen, mainWindowId);
+  return await openSplitTrend(screen, mainWindowId, pmTabId);
+}
+
+async function isPolymarketTab(tabId) {
+  if (!Number.isInteger(tabId)) return false;
+  try {
+    const reply = await chrome.tabs.sendMessage(tabId, { type: "pm-ping" });
+    return reply?.polymarket === true;
+  } catch {
+    return false;
+  }
+}
+
+async function closeWorkspace(candidateWindowId) {
+  const saved = await readState();
+  let closedPopup = false;
+  const closedTabs = [];
+
+  if (Number.isInteger(saved?.popupId)) {
+    try {
+      await chrome.windows.remove(saved.popupId);
+      closedPopup = true;
+    } catch { /* Trend popup may already be closed. */ }
+  }
+
+  const tabsToClose = new Set();
+  if (Number.isInteger(saved?.pmTabId)) tabsToClose.add(saved.pmTabId);
+
+  const mainWindowId = await resolveNormalWindowId(candidateWindowId ?? saved?.mainWindowId);
+  if (mainWindowId !== null) {
+    try {
+      const activeTabs = await chrome.tabs.query({ active: true, windowId: mainWindowId });
+      const activeId = activeTabs[0]?.id;
+      if (Number.isInteger(activeId) && !tabsToClose.has(activeId) && await isPolymarketTab(activeId)) {
+        tabsToClose.add(activeId);
+      }
+    } catch { /* Ignore active tab query error. */ }
+  }
+
+  for (const tabId of tabsToClose) {
+    try {
+      await chrome.tabs.remove(tabId);
+      closedTabs.push(tabId);
+    } catch { /* Tab may already be closed. */ }
+  }
+
+  try {
+    await chrome.storage?.session?.remove(stateKey);
+  } catch { /* Ignore storage cleanup failure. */ }
+
+  return { ok: true, closedPopup, closedTabs };
 }
 
 async function dockTrendWindow(windowId) {
@@ -155,10 +209,20 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     })();
     return true;
   }
+  if (message?.type === "pm-close-workspace") {
+    (async () => {
+      try {
+        sendResponse(await closeWorkspace(message.mainWindowId ?? sender.tab?.windowId));
+      } catch (error) {
+        sendResponse({ ok: false, error: String(error) });
+      }
+    })();
+    return true;
+  }
   if (message?.type === "pm-open-trend-window") {
     (async () => {
       try {
-        sendResponse(await openSplitTrend(message.screen, sender.tab?.windowId));
+        sendResponse(await openSplitTrend(message.screen, sender.tab?.windowId, sender.tab?.id));
       } catch (error) {
         sendResponse({ ok: false, error: String(error) });
       }

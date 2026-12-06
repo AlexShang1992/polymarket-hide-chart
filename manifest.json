@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Polymarket · 隐藏原生曲线",
-  "version": "1.0.31",
+  "version": "1.0.32",
   "description": "隐藏 Polymarket 指定区域，整页切换期次，并提供币安 BTC/USDT 左侧分屏全屏趋势入口。",
   "minimum_chrome_version": "105",
   "permissions": ["storage"],
