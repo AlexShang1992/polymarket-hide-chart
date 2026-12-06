@@ -1,0 +1,7 @@
+/* Only active when opened from the extension's "趋势" button.
+ * Hide the bottom mobile/narrow-width order-form / login bar over the chart. */
+html.pm-local-binance-trend div:has(> div > .pro-order-form-layout),
+html.pm-local-binance-trend .pro-order-form-layout,
+html.pm-local-binance-trend .trd-orderform-container {
+  display: none !important;
+}

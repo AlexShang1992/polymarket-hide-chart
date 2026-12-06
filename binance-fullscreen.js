@@ -4,6 +4,7 @@
   const triggerHash = "#pm-local-chart-fullscreen";
   // Only activate when explicitly opened from the extension's "趋势" button.
   if (window.location.hash !== triggerHash) return;
+  document.documentElement.classList.add("pm-local-binance-trend");
 
   let done = false;
   let lastClickAt = 0;
