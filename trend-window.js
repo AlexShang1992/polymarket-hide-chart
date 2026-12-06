@@ -13,10 +13,10 @@ function computeLayout(screen) {
   const availWidth = Math.max(800, Math.round(finite(screen?.availWidth, 1440)));
   const availHeight = Math.max(600, Math.round(finite(screen?.availHeight, 900)));
 
-  // Keep docked width >= 776px so Binance stays in true desktop fullscreen chart mode (>=768px),
-  // while keeping >50% on-screen to satisfy Chrome's windows.update visibility rule.
-  const sliceWidth = Math.min(440, Math.max(392, Math.round(availWidth * 0.25)));
-  // Start full-screen width first so Binance renders the full desktop chart & fullscreen icon.
+  // Keep visible Binance slice around ~20.5% (~310px on 1512px screen) so the right Chrome window
+  // still has >768px for Polymarket even with the 360px MetaMask side panel open (no layout collapse).
+  // Keep Binance window ~2x as wide and tuck its left half off-screen (>50% on-screen for Chrome).
+  const sliceWidth = Math.min(360, Math.max(290, Math.round(availWidth * 0.205)));
   const dockedWidth = sliceWidth * 2 - 8;
   const dockedLeft = availLeft + sliceWidth - dockedWidth;
 
