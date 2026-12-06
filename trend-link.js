@@ -2,7 +2,7 @@
   "use strict";
 
   const toolbarId = "pm-local-trend-toolbar";
-  const destination = "https://www.binance.com/zh-CN/trade/BTC_USDT?type=spot";
+  const destination = "https://www.binance.com/zh-CN/trade/BTC_USDT?type=spot#pm-local-chart-fullscreen";
   let pending = false;
 
   window.addEventListener("click", (event) => {

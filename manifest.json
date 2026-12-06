@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Polymarket · 隐藏原生曲线",
-  "version": "1.0.22",
-  "description": "隐藏 Polymarket 指定区域，整页切换期次，并提供币安 BTC/USDT 趋势入口。",
+  "version": "1.0.23",
+  "description": "隐藏 Polymarket 指定区域，整页切换期次，并提供币安 BTC/USDT 全屏趋势入口。",
   "minimum_chrome_version": "105",
   "content_scripts": [
     {
@@ -12,6 +12,14 @@
       ],
       "css": ["hide-chart.css"],
       "js": ["round-navigation.js", "trend-link.js", "streak-stats.js", "round-result.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://www.binance.com/*/trade/BTC_USDT*",
+        "https://binance.com/*/trade/BTC_USDT*"
+      ],
+      "js": ["binance-fullscreen.js"],
       "run_at": "document_start"
     }
   ]
