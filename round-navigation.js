@@ -1,6 +1,18 @@
 (() => {
   "use strict";
 
+  // Permanent live shortcut URL (e.g. /zh/event/btc-updown-5m) -> current live round.
+  const liveShortcut = window.location.pathname.match(
+    /^(\/[a-z]{2}(?:-[a-z]{2})?)?\/event\/btc-updown-(5m|15m)\/?$/i,
+  );
+  if (liveShortcut) {
+    const period = liveShortcut[2].toLowerCase();
+    const duration = period === "5m" ? 300 : 900;
+    const slot = Math.floor(Date.now() / (duration * 1000)) * duration;
+    window.location.replace(`${liveShortcut[1] || ""}/event/btc-updown-${period}-${slot}`);
+    return;
+  }
+
   function roundSeries(url) {
     const slug = url.pathname.match(/\/event\/([^/]+)\/?$/)?.[1];
     return slug?.match(/^(.+-updown-\d+[mhd])-\d+$/)?.[1];
