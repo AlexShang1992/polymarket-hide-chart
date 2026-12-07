@@ -14,9 +14,27 @@ function computeLayout(screen) {
   const availTop = Math.round(finite(screen?.availTop, 0));
   const availWidth = Math.max(800, Math.round(finite(screen?.availWidth, 1440)));
   const availHeight = Math.max(600, Math.round(finite(screen?.availHeight, 900)));
+  // When another display sits to the left (availLeft > 0), tucking negative relative to availLeft
+  // would spill onto the left display. Keep both windows cleanly inside the current display.
+  const hasLeftScreen = screen?.hasLeftScreen === true || availLeft > 0;
 
-  // Keep visible Binance slice around ~20.5% (~310px on 1512px screen) so the right Chrome window
-  // still has >768px for Polymarket even with the 360px MetaMask side panel open (no layout collapse).
+  if (hasLeftScreen) {
+    const bnWidth = Math.min(776, Math.max(480, availWidth - 1144));
+    return {
+      initialPopup: { left: availLeft, top: availTop, width: availWidth, height: availHeight },
+      dockedPopup: { left: availLeft, top: availTop, width: bnWidth, height: availHeight },
+      main: {
+        state: "normal",
+        left: availLeft + bnWidth,
+        top: availTop,
+        width: Math.max(500, availWidth - bnWidth),
+        height: availHeight,
+      },
+    };
+  }
+
+  // Leftmost display: keep visible Binance slice around ~20.5% (~310px on 1512px screen) so the right
+  // Chrome window still has >768px for Polymarket even with the 360px MetaMask side panel open.
   // Keep Binance window ~2x as wide and tuck its left half off-screen (>50% on-screen for Chrome).
   const sliceWidth = Math.min(360, Math.max(290, Math.round(availWidth * 0.205)));
   const dockedWidth = sliceWidth * 2 - 8;
