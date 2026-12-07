@@ -2,52 +2,20 @@
   "use strict";
 
   // Permanent live shortcut URL (e.g. /zh/event/btc-updown-5m) -> current live round.
-  // Also supports Alfred/external triggers via #pm-local-workspace and #pm-local-close.
+  // External triggers (?pm_action=workspace/close or #pm-local-*) are handled directly in trend-window.js.
   const liveShortcut = window.location.pathname.match(
     /^(\/[a-z]{2}(?:-[a-z]{2})?)?\/event\/btc-updown-(5m|15m)\/?$/i,
   );
   if (liveShortcut) {
+    const params = new URLSearchParams(window.location.search);
     const hash = window.location.hash;
+    if (params.has("pm_action") || hash === "#pm-local-workspace" || hash === "#pm-local-close") {
+      return;
+    }
     const period = liveShortcut[2].toLowerCase();
     const duration = period === "5m" ? 300 : 900;
     const slot = Math.floor(Date.now() / (duration * 1000)) * duration;
-    const targetUrl = `${liveShortcut[1] || ""}/event/btc-updown-${period}-${slot}`;
-
-    if (hash === "#pm-local-close" && chrome?.runtime?.sendMessage) {
-      chrome.runtime.sendMessage({ type: "pm-close-workspace", includeSenderTab: true }, () => {
-        void chrome.runtime.lastError;
-      });
-      return;
-    }
-
-    if (hash === "#pm-local-workspace" && chrome?.runtime?.sendMessage) {
-      let navigated = false;
-      const goLive = () => {
-        if (navigated) return;
-        navigated = true;
-        window.location.replace(targetUrl);
-      };
-      const fallbackTimer = setTimeout(goLive, 800);
-      chrome.runtime.sendMessage(
-        {
-          type: "pm-open-trend-window",
-          screen: {
-            availLeft: window.screen.availLeft ?? 0,
-            availTop: window.screen.availTop ?? 0,
-            availWidth: window.screen.availWidth,
-            availHeight: window.screen.availHeight,
-          },
-        },
-        () => {
-          void chrome.runtime.lastError;
-          clearTimeout(fallbackTimer);
-          goLive();
-        },
-      );
-      return;
-    }
-
-    window.location.replace(targetUrl);
+    window.location.replace(`${liveShortcut[1] || ""}/event/btc-updown-${period}-${slot}`);
     return;
   }
 

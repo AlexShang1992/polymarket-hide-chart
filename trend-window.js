@@ -2,6 +2,8 @@
 
 const destination = "https://www.binance.com/zh-CN/trade/BTC_USDT?type=spot#pm-local-chart-fullscreen";
 const stateKey = "pmLocalTrendLayout";
+const screenKey = "pmLocalLastScreen";
+const handledTriggerTabs = new Map();
 
 function finite(value, fallback) {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
@@ -48,6 +50,22 @@ async function writeState(value) {
   } catch { /* Local persistence is optional. */ }
 }
 
+async function readLastScreen() {
+  try {
+    const stored = await chrome.storage?.local?.get(screenKey);
+    return stored?.[screenKey] || null;
+  } catch {
+    return null;
+  }
+}
+
+async function saveLastScreen(screen) {
+  if (!screen || !Number.isFinite(screen.availWidth) || !Number.isFinite(screen.availHeight)) return;
+  try {
+    await chrome.storage?.local?.set({ [screenKey]: screen });
+  } catch { /* Optional screen cache. */ }
+}
+
 async function alignMain(mainWindowId, mainBounds) {
   if (!Number.isInteger(mainWindowId)) return;
   try {
@@ -59,7 +77,9 @@ async function alignMain(mainWindowId, mainBounds) {
 }
 
 async function openSplitTrend(screen, mainWindowId, pmTabId = null) {
-  const layout = computeLayout(screen);
+  const effectiveScreen = (screen && Number.isFinite(screen.availWidth)) ? screen : await readLastScreen();
+  if (screen && Number.isFinite(screen.availWidth)) await saveLastScreen(screen);
+  const layout = computeLayout(effectiveScreen);
   const saved = await readState();
   const trackedTabId = Number.isInteger(pmTabId) ? pmTabId : (Number.isInteger(saved?.pmTabId) ? saved.pmTabId : null);
   let existingId = null;
@@ -275,4 +295,71 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   return false;
+});
+
+function parseTriggerUrl(rawUrl) {
+  if (!rawUrl) return null;
+  let url;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+  if (!/^(www\.)?polymarket\.com$/i.test(url.hostname)) return null;
+  const match = url.pathname.match(/^(\/[a-z]{2}(?:-[a-z]{2})?)?\/event\/btc-updown-(5m|15m)\/?$/i);
+  if (!match) return null;
+  const action = url.searchParams.get("pm_action") ||
+    (url.hash === "#pm-local-workspace" ? "workspace" : url.hash === "#pm-local-close" ? "close" : null);
+  if (action !== "workspace" && action !== "close") return null;
+
+  const num = (key) => {
+    const val = url.searchParams.get(key);
+    if (val === null || val === "") return null;
+    const n = Number(val);
+    return Number.isFinite(n) ? n : null;
+  };
+  const sw = num("sw");
+  const sh = num("sh");
+  const screen = (sw !== null && sh !== null)
+    ? { availLeft: num("sl") ?? 0, availTop: num("st") ?? 0, availWidth: sw, availHeight: sh }
+    : null;
+
+  const period = match[2].toLowerCase();
+  const duration = period === "5m" ? 300 : 900;
+  const slot = Math.floor(Date.now() / (duration * 1000)) * duration;
+  const liveUrl = `${url.origin}${match[1] || ""}/event/btc-updown-${period}-${slot}`;
+  return { action, liveUrl, screen };
+}
+
+async function handleExternalTrigger(tabId, rawUrl, windowId) {
+  const trigger = parseTriggerUrl(rawUrl);
+  if (!trigger || !Number.isInteger(tabId)) return;
+
+  const now = Date.now();
+  const dedupKey = `${tabId}:${trigger.action}`;
+  const prev = handledTriggerTabs.get(dedupKey);
+  if (prev && now - prev < 5000) return;
+  handledTriggerTabs.set(dedupKey, now);
+  for (const [k, ts] of handledTriggerTabs) {
+    if (now - ts > 15000) handledTriggerTabs.delete(k);
+  }
+
+  try {
+    if (trigger.action === "close") {
+      await closeWorkspace(windowId, tabId);
+      return;
+    }
+    await chrome.tabs.update(tabId, { url: trigger.liveUrl });
+    const mainWindowId = await resolveNormalWindowId(windowId);
+    await openSplitTrend(trigger.screen, mainWindowId, tabId);
+  } catch { /* Ignore if tab was closed before completion. */ }
+}
+
+chrome.tabs.onCreated.addListener((tab) => {
+  const rawUrl = tab.pendingUrl || tab.url;
+  if (rawUrl) handleExternalTrigger(tab.id, rawUrl, tab.windowId);
+});
+
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (changeInfo.url) handleExternalTrigger(tabId, changeInfo.url, tab.windowId);
 });
