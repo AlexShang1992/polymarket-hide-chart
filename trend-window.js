@@ -139,7 +139,7 @@ async function isPolymarketTab(tabId) {
   }
 }
 
-async function closeWorkspace(candidateWindowId) {
+async function closeWorkspace(candidateWindowId, extraTabId = null) {
   const saved = await readState();
   const windowsToClose = new Set();
   const tabsToClose = new Set();
@@ -171,6 +171,7 @@ async function closeWorkspace(candidateWindowId) {
   }
 
   if (Number.isInteger(saved?.pmTabId)) tabsToClose.add(saved.pmTabId);
+  if (Number.isInteger(extraTabId)) tabsToClose.add(extraTabId);
 
   // Locate open Polymarket BTC updown tabs even after extension reloads or switching tabs.
   try {
@@ -245,7 +246,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "pm-close-workspace") {
     (async () => {
       try {
-        sendResponse(await closeWorkspace(message.mainWindowId ?? sender.tab?.windowId));
+        const extraTabId = message.includeSenderTab ? sender.tab?.id : null;
+        sendResponse(await closeWorkspace(message.mainWindowId ?? sender.tab?.windowId, extraTabId));
       } catch (error) {
         sendResponse({ ok: false, error: String(error) });
       }
