@@ -1,7 +1,9 @@
 /* Only active when opened from the extension's "趋势" button.
- * Hide the bottom mobile/narrow-width order-form / login bar over the chart. */
+ * Hide the bottom mobile/narrow-width order-form / login bar over the chart,
+ * and hide the translucent OHLC/MA overlay rows that veil and overlap top candles. */
 html.pm-local-binance-trend div:has(> div > .pro-order-form-layout),
 html.pm-local-binance-trend .pro-order-form-layout,
-html.pm-local-binance-trend .trd-orderform-container {
+html.pm-local-binance-trend .trd-orderform-container,
+html.pm-local-binance-trend .chart-title-row {
   display: none !important;
 }

@@ -76,7 +76,7 @@ async function alignMain(mainWindowId, mainBounds) {
   } catch { /* Main window may have been closed. */ }
 }
 
-async function openSplitTrend(screen, mainWindowId, pmTabId = null) {
+async function openSplitTrend(screen, mainWindowId, pmTabId = null, keepFullWidth = false) {
   const effectiveScreen = (screen && Number.isFinite(screen.availWidth)) ? screen : await readLastScreen();
   if (screen && Number.isFinite(screen.availWidth)) await saveLastScreen(screen);
   const layout = computeLayout(effectiveScreen);
@@ -94,13 +94,22 @@ async function openSplitTrend(screen, mainWindowId, pmTabId = null) {
   }
 
   if (existingId !== null) {
-    await chrome.windows.update(existingId, {
-      state: "normal",
-      ...layout.dockedPopup,
-      focused: true,
-    });
+    if (!keepFullWidth) {
+      await chrome.windows.update(existingId, {
+        state: "normal",
+        ...layout.dockedPopup,
+        focused: true,
+      });
+    }
     await alignMain(mainWindowId, layout.main);
-    await writeState({ popupId: existingId, dockedPopup: layout.dockedPopup, mainWindowId, pmTabId: trackedTabId });
+    await writeState({
+      popupId: existingId,
+      dockedPopup: layout.dockedPopup,
+      mainWindowId,
+      pmTabId: trackedTabId,
+      keepFullWidth,
+      pendingDock: false,
+    });
     return { ok: true, reused: true, popupId: existingId, pmTabId: trackedTabId, layout };
   }
 
@@ -112,7 +121,14 @@ async function openSplitTrend(screen, mainWindowId, pmTabId = null) {
   });
   const popupId = created?.id ?? null;
   if (popupId !== null) {
-    await writeState({ popupId, dockedPopup: layout.dockedPopup, mainWindowId, pmTabId: trackedTabId, pendingDock: true });
+    await writeState({
+      popupId,
+      dockedPopup: layout.dockedPopup,
+      mainWindowId,
+      pmTabId: trackedTabId,
+      keepFullWidth,
+      pendingDock: !keepFullWidth,
+    });
   }
   return { ok: true, reused: false, popupId, pmTabId: trackedTabId, layout };
 }
@@ -328,7 +344,8 @@ function parseTriggerUrl(rawUrl) {
   const duration = period === "5m" ? 300 : 900;
   const slot = Math.floor(Date.now() / (duration * 1000)) * duration;
   const liveUrl = `${url.origin}${match[1] || ""}/event/btc-updown-${period}-${slot}`;
-  return { action, liveUrl, screen };
+  const keepFullWidth = url.searchParams.get("keep_full") === "1";
+  return { action, liveUrl, screen, keepFullWidth };
 }
 
 async function handleExternalTrigger(tabId, rawUrl, windowId) {
@@ -351,7 +368,7 @@ async function handleExternalTrigger(tabId, rawUrl, windowId) {
     }
     await chrome.tabs.update(tabId, { url: trigger.liveUrl });
     const mainWindowId = await resolveNormalWindowId(windowId);
-    await openSplitTrend(trigger.screen, mainWindowId, tabId);
+    await openSplitTrend(trigger.screen, mainWindowId, tabId, trigger.keepFullWidth);
   } catch { /* Ignore if tab was closed before completion. */ }
 }
 
