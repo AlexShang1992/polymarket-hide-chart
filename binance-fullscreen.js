@@ -1,8 +1,83 @@
 (() => {
   "use strict";
 
+  // Bridge MAIN-world binance-ws-shim.js public market streams via background service worker
+  // to wss://data-stream.binance.vision (immune to HTTP 451 geo-block and page connect-src CSP).
+  const bridgePorts = new Map();
+  const postToPage = (payload) => {
+    try {
+      window.postMessage({ __pmBnWs: "b2c", ...payload }, window.location.origin);
+    } catch { /* Ignore if page is tearing down. */ }
+  };
+
+  const cleanupAllPorts = () => {
+    for (const port of bridgePorts.values()) {
+      try { port.disconnect(); } catch { /* Ignore disconnect error. */ }
+    }
+    bridgePorts.clear();
+  };
+
+  if (chrome?.runtime?.connect) {
+    window.addEventListener("message", (event) => {
+      if (event.source !== window) return;
+      const msg = event.data;
+      if (!msg || msg.__pmBnWs !== "c2b") return;
+
+      if (msg.action === "open" && typeof msg.url === "string") {
+        const prev = bridgePorts.get(msg.id);
+        if (prev) {
+          try { prev.disconnect(); } catch { /* Ignore. */ }
+          bridgePorts.delete(msg.id);
+        }
+        let port;
+        try {
+          port = chrome.runtime.connect({ name: "pm-binance-ws-bridge" });
+        } catch {
+          postToPage({ id: msg.id, type: "error" });
+          postToPage({ id: msg.id, type: "close", code: 1006, reason: "bridge-connect-failed", wasClean: false });
+          return;
+        }
+        bridgePorts.set(msg.id, port);
+        port.onMessage.addListener((reply) => {
+          if (!reply || typeof reply.type !== "string") return;
+          postToPage({ id: msg.id, ...reply });
+          if (reply.type === "close") {
+            bridgePorts.delete(msg.id);
+            try { port.disconnect(); } catch { /* Ignore. */ }
+          }
+        });
+        port.onDisconnect.addListener(() => {
+          if (bridgePorts.get(msg.id) === port) {
+            bridgePorts.delete(msg.id);
+            postToPage({ id: msg.id, type: "close", code: 1006, reason: "bridge-disconnected", wasClean: false });
+          }
+        });
+        try {
+          port.postMessage({ action: "open", url: msg.url });
+        } catch {
+          bridgePorts.delete(msg.id);
+          postToPage({ id: msg.id, type: "close", code: 1006, reason: "bridge-send-failed", wasClean: false });
+        }
+      } else if (msg.action === "send") {
+        const port = bridgePorts.get(msg.id);
+        if (!port) return;
+        try {
+          port.postMessage({ action: "send", data: msg.data });
+        } catch { /* Ignore closed port. */ }
+      } else if (msg.action === "close") {
+        const port = bridgePorts.get(msg.id);
+        if (!port) return;
+        try {
+          port.postMessage({ action: "close", code: msg.code, reason: msg.reason });
+        } catch { /* Ignore closed port. */ }
+      }
+    });
+    window.addEventListener("pagehide", cleanupAllPorts);
+    window.addEventListener("beforeunload", cleanupAllPorts);
+  }
+
   const triggerHash = "#pm-local-chart-fullscreen";
-  // Only activate when explicitly opened from the extension's "趋势" button.
+  // Only activate fullscreen docking when explicitly opened from the extension's "趋势" button.
   if (window.location.hash !== triggerHash) return;
   document.documentElement.classList.add("pm-local-binance-trend");
 

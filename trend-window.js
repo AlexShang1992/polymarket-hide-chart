@@ -398,3 +398,85 @@ chrome.tabs.onCreated.addListener((tab) => {
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.url) handleExternalTrigger(tabId, changeInfo.url, tab.windowId);
 });
+
+// Relay public Binance market-data WebSockets via official unrestricted mirror
+// (wss://data-stream.binance.vision) so Binance BTC_USDT charts stay live on HK/US IPs.
+const BINANCE_VISION_WS_RE = /^wss:\/\/data-stream\.binance\.vision\/(?:stream|ws)(?:\/[^?]*)?(?:\?.*)?$/i;
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== "pm-binance-ws-bridge") return;
+  let ws = null;
+  let disconnected = false;
+
+  const safePost = (msg) => {
+    if (disconnected) return;
+    try {
+      port.postMessage(msg);
+    } catch {
+      disconnected = true;
+    }
+  };
+
+  const closeSocket = (code = 1000, reason = "") => {
+    if (!ws) return;
+    const target = ws;
+    ws = null;
+    try {
+      if (target.readyState === WebSocket.OPEN || target.readyState === WebSocket.CONNECTING) {
+        target.close(code, reason);
+      }
+    } catch { /* Ignore close errors. */ }
+  };
+
+  port.onMessage.addListener((msg) => {
+    if (!msg || typeof msg !== "object") return;
+    if (msg.action === "open") {
+      if (typeof msg.url !== "string" || !BINANCE_VISION_WS_RE.test(msg.url)) {
+        safePost({ type: "error" });
+        safePost({ type: "close", code: 1008, reason: "disallowed-url", wasClean: false });
+        return;
+      }
+      closeSocket(1000, "reopen");
+      try {
+        const sock = new WebSocket(msg.url);
+        ws = sock;
+        sock.addEventListener("open", () => {
+          if (ws === sock) safePost({ type: "open" });
+        });
+        sock.addEventListener("message", (ev) => {
+          if (ws === sock && typeof ev.data === "string") {
+            safePost({ type: "message", data: ev.data });
+          }
+        });
+        sock.addEventListener("error", () => {
+          if (ws === sock) safePost({ type: "error" });
+        });
+        sock.addEventListener("close", (ev) => {
+          if (ws === sock) {
+            ws = null;
+            safePost({
+              type: "close",
+              code: ev.code,
+              reason: ev.reason,
+              wasClean: ev.wasClean,
+            });
+          }
+        });
+      } catch {
+        safePost({ type: "error" });
+        safePost({ type: "close", code: 1006, reason: "ws-init-failed", wasClean: false });
+      }
+    } else if (msg.action === "send") {
+      if (ws && ws.readyState === WebSocket.OPEN && typeof msg.data === "string") {
+        try { ws.send(msg.data); } catch { /* Ignore send errors. */ }
+      }
+    } else if (msg.action === "close") {
+      closeSocket(Number.isInteger(msg.code) ? msg.code : 1000, String(msg.reason || ""));
+    }
+  });
+
+  port.onDisconnect.addListener(() => {
+    disconnected = true;
+    closeSocket(1000, "port-disconnected");
+  });
+});
