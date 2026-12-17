@@ -50,11 +50,32 @@
     #close-workspace:hover {
       background: color-mix(in srgb, CanvasText 15%, Canvas);
     }
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 2px 0;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      user-select: none;
+    }
+    .toggle-row input {
+      margin: 0;
+      width: 15px;
+      height: 15px;
+      accent-color: #1677ff;
+      cursor: pointer;
+    }
   </style>
 </head>
 <body>
   <button id="open-workspace" type="button">页面+趋势</button>
   <button id="close-workspace" type="button">关闭</button>
+  <label class="toggle-row" title="用官方 REST 实时盘口替代当前积压的 WebSocket">
+    <span>盘口加速</span>
+    <input id="rest-sync-toggle" type="checkbox" checked>
+  </label>
   <script src="popup.js"></script>
 </body>
 </html>

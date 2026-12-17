@@ -16,42 +16,23 @@
     const duration = period === "5m" ? 300 : 900;
     const slot = Math.floor(Date.now() / (duration * 1000)) * duration;
     window.location.replace(`${liveShortcut[1] || ""}/event/btc-updown-${period}-${slot}`);
-    return;
   }
 
-  function roundSeries(url) {
-    const slug = url.pathname.match(/\/event\/([^/]+)\/?$/)?.[1];
-    return slug?.match(/^(.+-updown-\d+[mhd])-\d+$/)?.[1];
+  // Bridge popup toggle (pmLocalBookRestSync, default enabled) to MAIN-world book-rest-sync.js.
+  const restSyncKey = "pmLocalBookRestSync";
+  const applyRestSyncFlag = (value) => {
+    const on = value !== false;
+    document.documentElement.dataset.pmLocalRestSync = on ? "1" : "0";
+    window.dispatchEvent(new Event("pm-local-rest-sync-change"));
+  };
+  if (chrome?.storage?.local) {
+    chrome.storage.local.get(restSyncKey, (stored) => {
+      applyRestSyncFlag(stored?.[restSyncKey]);
+    });
+    chrome.storage.onChanged?.addListener((changes, area) => {
+      if (area === "local" && restSyncKey in changes) {
+        applyRestSyncFlag(changes[restSyncKey].newValue);
+      }
+    });
   }
-
-  window.addEventListener("click", (event) => {
-    // Preserve open-in-new-tab, middle-click and browser shortcut behavior.
-    if (event.defaultPrevented || event.button !== 0 ||
-        event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-
-    const anchor = event.target instanceof Element
-      ? event.target.closest("a[href]") : null;
-    if (!anchor || anchor.hasAttribute("download") ||
-        (anchor.target && anchor.target !== "_self")) return;
-
-    const destination = new URL(anchor.href, window.location.href);
-    const current = new URL(window.location.href);
-    const series = roundSeries(current);
-    if (!series || destination.origin !== current.origin ||
-        roundSeries(destination) !== series) return;
-
-    // Only the left chart's round bar, including its small past-round links
-    // and "Go to live" link. Recommendations and trading controls are outside.
-    const bar = anchor.closest("div.relative.flex.flex-col");
-    if (!bar || !Array.from(bar.querySelectorAll("#price-chart-container"))
-      .some((chart) => chart.parentElement?.parentElement === bar)) return;
-
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    if (destination.href === current.href) {
-      window.location.reload();
-    } else {
-      window.location.assign(destination.href);
-    }
-  }, true);
 })();

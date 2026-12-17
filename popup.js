@@ -3,6 +3,17 @@
 
   const openButton = document.getElementById("open-workspace");
   const closeButton = document.getElementById("close-workspace");
+  const restSyncToggle = document.getElementById("rest-sync-toggle");
+  const restSyncKey = "pmLocalBookRestSync";
+
+  if (restSyncToggle && chrome?.storage?.local) {
+    chrome.storage.local.get(restSyncKey, (stored) => {
+      restSyncToggle.checked = stored?.[restSyncKey] !== false;
+    });
+    restSyncToggle.addEventListener("change", () => {
+      chrome.storage.local.set({ [restSyncKey]: restSyncToggle.checked });
+    });
+  }
 
   async function runAction(button, type) {
     if (!button) return;

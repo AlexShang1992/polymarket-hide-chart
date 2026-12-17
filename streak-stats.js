@@ -50,7 +50,9 @@
       panel.setAttribute("aria-label", "已结束期次最长连续涨跌统计");
     }
     if (panel.parentElement !== toolbar) toolbar.append(panel);
+    if (state.renderedRevision === state.revision && panel.childElementCount > 0) return;
     const summaries = windows.map(([, seconds]) => summarize(state.rows, state.slot, state.duration, seconds));
+    state.renderedRevision = state.revision;
     const signature = JSON.stringify([state.key, summaries, state.loading, state.error]);
     if (panel.dataset.signature === signature) return;
     panel.dataset.signature = signature;
@@ -103,12 +105,15 @@
       const saved = JSON.parse(sessionStorage.getItem(cacheKey) || "null");
       if (saved?.series !== state.series || !Number.isFinite(saved.at) ||
           saved.at > Date.now() || Date.now() - saved.at > historySeconds * 1000 || !Array.isArray(saved.rows)) return;
+      let loaded = false;
       for (const [start, row] of saved.rows) {
         if (Number.isInteger(start) && start >= state.slot - historySeconds && start < state.slot &&
             start % state.duration === 0 && ["up", "down"].includes(row?.direction) && !row.provisional) {
           state.rows.set(start, { direction: row.direction, provisional: false });
+          loaded = true;
         }
       }
+      if (loaded) state.revision++;
     } catch { /* Historical public result caching is optional. */ }
   }
 
@@ -144,7 +149,12 @@
     // Reuse the existing temporary-arrow calculation when available.
     const saved = state.source.prices.get(priceURL(state, start).href);
     if (positive(saved?.open) !== null && positive(saved?.close) !== null) {
-      state.rows.set(start, { direction: saved.close >= saved.open ? "up" : "down", provisional: true });
+      const dir = saved.close >= saved.open ? "up" : "down";
+      const prev = state.rows.get(start);
+      if (!prev || prev.direction !== dir || !prev.provisional) {
+        state.rows.set(start, { direction: dir, provisional: true });
+        state.revision++;
+      }
       render(state);
     }
     if (Date.now() < state.nextPriceAt) return;
@@ -161,7 +171,12 @@
     }
     if (close !== null && active === state &&
         (!state.rows.has(start) || state.rows.get(start).provisional)) {
-      state.rows.set(start, { direction: close >= open ? "up" : "down", provisional: true });
+      const dir = close >= open ? "up" : "down";
+      const prev = state.rows.get(start);
+      if (!prev || prev.direction !== dir || !prev.provisional) {
+        state.rows.set(start, { direction: dir, provisional: true });
+        state.revision++;
+      }
     }
   }
 
@@ -187,17 +202,33 @@
           const outcomes = data?.data?.outcomesBySlug;
           if (data?.status !== "success" || !outcomes || typeof outcomes !== "object" || Array.isArray(outcomes)) throw new Error("History unavailable");
           if (active !== state) return;
+          let changed = false;
           for (const start of batch) {
             const direction = outcomes[`btc-updown-${state.duration === 300 ? "5m" : "15m"}-${start}`];
-            if (["up", "down"].includes(direction)) state.rows.set(start, { direction, provisional: false });
+            if (["up", "down"].includes(direction)) {
+              const prev = state.rows.get(start);
+              if (!prev || prev.direction !== direction || prev.provisional) {
+                state.rows.set(start, { direction, provisional: false });
+                changed = true;
+              }
+            }
           }
-          render(state);
+          if (changed) {
+            state.revision++;
+            render(state);
+          }
         } catch { failures++; }
       }));
     }
     if (active !== state) return;
-    state.nextHistoryAt = Date.now() + 15000;
-    state.error = failures > 0;
+    const prevSlot = state.rows.get(state.slot - state.duration);
+    const confirmed = Boolean(prevSlot && !prevSlot.provisional);
+    state.nextHistoryAt = Date.now() + (confirmed && failures === 0 ? 60000 : 15000);
+    const nextError = failures > 0;
+    if (state.error !== nextError) {
+      state.error = nextError;
+      state.revision++;
+    }
     saveCache(state);
   }
 
@@ -217,7 +248,10 @@
     } finally {
       pending = false;
       if (active === state) {
-        state.loading = false;
+        if (state.loading) {
+          state.loading = false;
+          state.revision++;
+        }
         render(state);
       } else schedule();
     }
@@ -240,10 +274,18 @@
       const key = `${series}:${slot}`;
       if (active?.key !== key) {
         active = { key, series, slot, duration, source, rows: new Map(), loading: true,
-          error: false, nextHistoryAt: 0, nextPriceAt: 0 };
+          error: false, nextHistoryAt: 0, nextPriceAt: 0, revision: 0, renderedRevision: -1 };
         loadCache(active);
-      } else active.source = source;
-      schedule();
+        schedule();
+      } else {
+        active.source = source;
+        const now = Date.now();
+        const panel = document.getElementById(panelId);
+        if (!panel || !panel.isConnected || active.renderedRevision !== active.revision ||
+            now >= active.nextHistoryAt || now >= active.nextPriceAt) {
+          schedule();
+        }
+      }
     },
   };
 
@@ -251,10 +293,10 @@
     active = null;
     render(null);
   });
-  new MutationObserver(() => {
+  setInterval(() => {
     if (active && !/\/event\/btc-updown-(5m|15m)-\d+\/?$/i.test(location.pathname)) {
       active = null;
       render(null);
     }
-  }).observe(document.documentElement, { childList: true, subtree: true });
+  }, 2000);
 })();

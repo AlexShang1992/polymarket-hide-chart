@@ -49,6 +49,9 @@
       existing?.remove();
       return;
     }
+    if (existing && existing.isConnected && existing.parentElement?.matches("div.relative.flex.flex-col")) {
+      return;
+    }
 
     // The chart's grandparent also holds the round navigation. Append after
     // that navigation, directly above the order book, without resizing the plot.
@@ -71,18 +74,42 @@
     bar.append(toolbar);
   }
 
-  function scheduleSync() {
-    if (pending) return;
-    pending = true;
-    requestAnimationFrame(syncButton);
+  let syncTimer = null;
+  function scheduleSync(immediate = false) {
+    if (immediate) {
+      if (syncTimer !== null) {
+        clearTimeout(syncTimer);
+        syncTimer = null;
+      }
+      if (pending) return;
+      pending = true;
+      requestAnimationFrame(syncButton);
+      return;
+    }
+    if (pending || syncTimer !== null) return;
+    syncTimer = setTimeout(() => {
+      syncTimer = null;
+      if (pending) return;
+      pending = true;
+      requestAnimationFrame(syncButton);
+    }, 300);
   }
 
   function start() {
-    new MutationObserver(scheduleSync).observe(document.documentElement, {
+    new MutationObserver((changes) => {
+      const relevant = changes.some((change) => {
+        if (change.addedNodes.length === 0 && change.removedNodes.length === 0) return false;
+        const el = change.target instanceof Element ? change.target : change.target.parentElement;
+        if (!el) return true;
+        if (el.closest("#trade-widget, #pm-local-streak-stats, #pm-local-trend-toolbar")) return false;
+        return true;
+      });
+      if (relevant) scheduleSync(false);
+    }).observe(document.documentElement, {
       childList: true,
       subtree: true,
     });
-    window.addEventListener("popstate", scheduleSync);
+    window.addEventListener("popstate", () => scheduleSync(true));
     syncButton();
   }
 

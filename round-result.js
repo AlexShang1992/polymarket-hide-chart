@@ -68,16 +68,27 @@
 
     // Match the site's actual query, including its TWAP settings. Never
     // substitute spot prices or infer a price source from the coin alone.
-    let template = performance.getEntriesByType("resource").slice().reverse()
-      .map((entry) => new URL(entry.name, location.href))
-      .find((url) => url.origin === location.origin &&
-        url.pathname === "/api/crypto/crypto-price" &&
-        url.searchParams.get("symbol") === current.symbol &&
-        Date.parse(url.searchParams.get("eventStartTime")) === current.start * 1000 &&
-        Date.parse(url.searchParams.get("endDate")) === current.end * 1000);
-    if (!template && sourceCache?.start === current.start && sourceCache.end === current.end &&
-        sourceCache.symbol === current.symbol) {
-      template = sourceCache.url;
+    let template = (sourceCache?.start === current.start &&
+      sourceCache.end === current.end &&
+      sourceCache.symbol === current.symbol)
+      ? sourceCache.url : null;
+    if (!template) {
+      const entries = performance.getEntriesByType("resource");
+      for (let i = entries.length - 1; i >= 0; i--) {
+        const name = entries[i].name;
+        if (!name.includes("/api/crypto/crypto-price")) continue;
+        try {
+          const url = new URL(name, location.href);
+          if (url.origin === location.origin &&
+              url.pathname === "/api/crypto/crypto-price" &&
+              url.searchParams.get("symbol") === current.symbol &&
+              Date.parse(url.searchParams.get("eventStartTime")) === current.start * 1000 &&
+              Date.parse(url.searchParams.get("endDate")) === current.end * 1000) {
+            template = url;
+            break;
+          }
+        } catch { /* Ignore malformed resource URL. */ }
+      }
     }
     // A hydrated opening price may not trigger any client-side HTTP request.
     if (!template) {
@@ -92,8 +103,22 @@
           ...(key[6] ? { twapLookbackSeconds: String(key[7]) } : {}) }).toString();
       }
     }
+    if (!template && sourceCache?.series === current.series && sourceCache.symbol === current.symbol) {
+      const cloned = new URL(sourceCache.url);
+      const iso = (seconds) => new Date(seconds * 1000).toISOString().replace(".000Z", "Z");
+      cloned.searchParams.set("eventStartTime", iso(current.start));
+      cloned.searchParams.set("endDate", iso(current.end));
+      cloned.searchParams.sort();
+      template = cloned;
+    }
     if (!template) return null;
-    sourceCache = { start: current.start, end: current.end, symbol: current.symbol, url: template };
+    sourceCache = {
+      start: current.start,
+      end: current.end,
+      symbol: current.symbol,
+      series: current.series,
+      url: template,
+    };
     captureEnd(chart, current, template);
     globalThis.pmLocalStreaks?.update({ current, priceUrl: template, prices: results });
 
@@ -326,28 +351,50 @@
     } finally {
       pendingKey = null;
       nextRequestAt = Date.now() + 3000;
-      schedule();
+      schedule(true);
     }
   }
 
-  function schedule() {
-    if (scheduled) return;
-    scheduled = true;
-    requestAnimationFrame(sync);
+  let scheduleTimer = null;
+  function schedule(immediate = false) {
+    if (immediate) {
+      if (scheduleTimer !== null) {
+        clearTimeout(scheduleTimer);
+        scheduleTimer = null;
+      }
+      if (scheduled) return;
+      scheduled = true;
+      requestAnimationFrame(sync);
+      return;
+    }
+    if (scheduled || scheduleTimer !== null) return;
+    scheduleTimer = setTimeout(() => {
+      scheduleTimer = null;
+      if (scheduled) return;
+      scheduled = true;
+      requestAnimationFrame(sync);
+    }, 400);
   }
 
   function start() {
     loadSaved();
     new MutationObserver((changes) => {
-      if (changes.some((change) => !change.target.closest?.(`.${markerClass}`))) schedule();
+      const relevant = changes.some((change) => {
+        if (change.addedNodes.length === 0 && change.removedNodes.length === 0) return false;
+        const el = change.target instanceof Element ? change.target : change.target.parentElement;
+        if (!el) return true;
+        if (el.closest(`#trade-widget, #pm-local-streak-stats, .${markerClass}`)) return false;
+        return true;
+      });
+      if (relevant) schedule(false);
     }).observe(document.documentElement, { childList: true, subtree: true });
-    window.addEventListener("popstate", schedule);
+    window.addEventListener("popstate", () => schedule(true));
     window.addEventListener("storage", (event) => {
-      if (event.key === storageKey) { loadSaved(); schedule(); }
+      if (event.key === storageKey) { loadSaved(); schedule(true); }
     });
-    document.addEventListener("visibilitychange", schedule);
-    setInterval(schedule, 3000);
-    schedule();
+    document.addEventListener("visibilitychange", () => schedule(true));
+    setInterval(() => schedule(false), 3000);
+    schedule(true);
   }
 
   if (document.readyState === "loading") {
