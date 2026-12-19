@@ -1,9 +1,17 @@
 "use strict";
 
-const destination = "https://www.binance.com/zh-CN/trade/BTC_USDT?type=spot#pm-local-chart-fullscreen";
 const stateKey = "pmLocalTrendLayout";
 const screenKey = "pmLocalLastScreen";
 const handledTriggerTabs = new Map();
+
+function normalizeSymbol(symbol) {
+  const upper = String(symbol || "").toUpperCase();
+  return /^[A-Z0-9]{2,12}$/.test(upper) ? upper : "BTC";
+}
+
+function trendUrlForSymbol(symbol) {
+  return `https://www.binance.com/zh-CN/trade/${normalizeSymbol(symbol)}_USDT?type=spot#pm-local-chart-fullscreen`;
+}
 
 function finite(value, fallback) {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
@@ -94,24 +102,51 @@ async function alignMain(mainWindowId, mainBounds) {
   } catch { /* Main window may have been closed. */ }
 }
 
-async function openSplitTrend(screen, mainWindowId, pmTabId = null, keepFullWidth = false) {
+async function openSplitTrend(screen, mainWindowId, pmTabId = null, keepFullWidth = false, symbol = "BTC") {
+  const targetSymbol = normalizeSymbol(symbol);
+  const targetUrl = trendUrlForSymbol(targetSymbol);
   const effectiveScreen = (screen && Number.isFinite(screen.availWidth)) ? screen : await readLastScreen();
   if (screen && Number.isFinite(screen.availWidth)) await saveLastScreen(screen);
   const layout = computeLayout(effectiveScreen);
   const saved = await readState();
   const trackedTabId = Number.isInteger(pmTabId) ? pmTabId : (Number.isInteger(saved?.pmTabId) ? saved.pmTabId : null);
   let existingId = null;
+  let existingTab = null;
 
   if (Number.isInteger(saved?.popupId)) {
     try {
-      const existing = await chrome.windows.get(saved.popupId);
-      if (existing?.id) existingId = existing.id;
+      const existing = await chrome.windows.get(saved.popupId, { populate: true });
+      if (existing?.id) {
+        existingId = existing.id;
+        existingTab = existing.tabs?.[0] || null;
+      }
     } catch {
       existingId = null;
     }
   }
 
   if (existingId !== null) {
+    const coinRe = new RegExp(`/trade/${targetSymbol}_USDT(?:[/?#]|$)`, "i");
+    const sameCoin = coinRe.test(existingTab?.url || "");
+    if (!sameCoin && Number.isInteger(existingTab?.id)) {
+      await chrome.tabs.update(existingTab.id, { url: targetUrl });
+      await chrome.windows.update(existingId, {
+        state: "normal",
+        ...(keepFullWidth ? {} : layout.initialPopup),
+        focused: true,
+      });
+      await alignMain(mainWindowId, layout.main);
+      await writeState({
+        popupId: existingId,
+        dockedPopup: layout.dockedPopup,
+        mainWindowId,
+        pmTabId: trackedTabId,
+        symbol: targetSymbol,
+        keepFullWidth,
+        pendingDock: !keepFullWidth,
+      });
+      return { ok: true, reused: true, navigated: true, popupId: existingId, pmTabId: trackedTabId, symbol: targetSymbol, layout };
+    }
     if (!keepFullWidth) {
       await chrome.windows.update(existingId, {
         state: "normal",
@@ -125,15 +160,16 @@ async function openSplitTrend(screen, mainWindowId, pmTabId = null, keepFullWidt
       dockedPopup: layout.dockedPopup,
       mainWindowId,
       pmTabId: trackedTabId,
+      symbol: targetSymbol,
       keepFullWidth,
       pendingDock: false,
     });
-    return { ok: true, reused: true, popupId: existingId, pmTabId: trackedTabId, layout };
+    return { ok: true, reused: true, popupId: existingId, pmTabId: trackedTabId, symbol: targetSymbol, layout };
   }
 
   await alignMain(mainWindowId, layout.main);
   const created = await chrome.windows.create({
-    url: destination,
+    url: targetUrl,
     type: "popup",
     ...layout.initialPopup,
   });
@@ -144,11 +180,12 @@ async function openSplitTrend(screen, mainWindowId, pmTabId = null, keepFullWidt
       dockedPopup: layout.dockedPopup,
       mainWindowId,
       pmTabId: trackedTabId,
+      symbol: targetSymbol,
       keepFullWidth,
       pendingDock: !keepFullWidth,
     });
   }
-  return { ok: true, reused: false, popupId, pmTabId: trackedTabId, layout };
+  return { ok: true, reused: false, popupId, pmTabId: trackedTabId, symbol: targetSymbol, layout };
 }
 
 async function resolveNormalWindowId(candidateId) {
@@ -202,13 +239,13 @@ async function closeWorkspace(candidateWindowId, extraTabId = null) {
 
   if (Number.isInteger(saved?.popupId)) windowsToClose.add(saved.popupId);
 
-  // Also locate any open Binance BTC_USDT popup windows even after extension reloads.
+  // Also locate any open Binance *_USDT popup windows even after extension reloads.
   try {
     const popupWindows = await chrome.windows.getAll({ populate: true, windowTypes: ["popup"] });
     const binanceTabs = await chrome.tabs.query({
       url: [
-        "https://www.binance.com/*/trade/BTC_USDT*",
-        "https://binance.com/*/trade/BTC_USDT*",
+        "https://www.binance.com/*/trade/*_USDT*",
+        "https://binance.com/*/trade/*_USDT*",
       ],
     });
     const popupIds = new Set(popupWindows.map((win) => win.id));
@@ -311,7 +348,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "pm-open-trend-window") {
     (async () => {
       try {
-        sendResponse(await openSplitTrend(message.screen, sender.tab?.windowId, sender.tab?.id));
+        sendResponse(await openSplitTrend(message.screen, sender.tab?.windowId, sender.tab?.id, false, message.symbol));
       } catch (error) {
         sendResponse({ ok: false, error: String(error) });
       }
@@ -340,7 +377,7 @@ function parseTriggerUrl(rawUrl) {
     return null;
   }
   if (!/^(www\.)?polymarket\.com$/i.test(url.hostname)) return null;
-  const match = url.pathname.match(/^(\/[a-z]{2}(?:-[a-z]{2})?)?\/event\/btc-updown-(5m|15m)\/?$/i);
+  const match = url.pathname.match(/^(\/[a-z]{2}(?:-[a-z]{2})?)?\/event\/([a-z0-9]+)-updown-(5m|15m)\/?$/i);
   if (!match) return null;
   const action = url.searchParams.get("pm_action") ||
     (url.hash === "#pm-local-workspace" ? "workspace" : url.hash === "#pm-local-close" ? "close" : null);
@@ -358,12 +395,13 @@ function parseTriggerUrl(rawUrl) {
     ? { availLeft: num("sl") ?? 0, availTop: num("st") ?? 0, availWidth: sw, availHeight: sh }
     : null;
 
-  const period = match[2].toLowerCase();
+  const coin = match[2].toLowerCase();
+  const period = match[3].toLowerCase();
   const duration = period === "5m" ? 300 : 900;
   const slot = Math.floor(Date.now() / (duration * 1000)) * duration;
-  const liveUrl = `${url.origin}${match[1] || ""}/event/btc-updown-${period}-${slot}`;
+  const liveUrl = `${url.origin}${match[1] || ""}/event/${coin}-updown-${period}-${slot}`;
   const keepFullWidth = url.searchParams.get("keep_full") === "1";
-  return { action, liveUrl, screen, keepFullWidth };
+  return { action, liveUrl, screen, keepFullWidth, symbol: coin.toUpperCase() };
 }
 
 async function handleExternalTrigger(tabId, rawUrl, windowId) {
@@ -386,7 +424,7 @@ async function handleExternalTrigger(tabId, rawUrl, windowId) {
     }
     await chrome.tabs.update(tabId, { url: trigger.liveUrl });
     const mainWindowId = await resolveNormalWindowId(windowId);
-    await openSplitTrend(trigger.screen, mainWindowId, tabId, trigger.keepFullWidth);
+    await openSplitTrend(trigger.screen, mainWindowId, tabId, trigger.keepFullWidth, trigger.symbol);
   } catch { /* Ignore if tab was closed before completion. */ }
 }
 

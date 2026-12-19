@@ -4,7 +4,7 @@
   // Permanent live shortcut URL (e.g. /zh/event/btc-updown-5m) -> current live round.
   // External triggers (?pm_action=workspace/close or #pm-local-*) are handled directly in trend-window.js.
   const liveShortcut = window.location.pathname.match(
-    /^(\/[a-z]{2}(?:-[a-z]{2})?)?\/event\/btc-updown-(5m|15m)\/?$/i,
+    /^(\/[a-z]{2}(?:-[a-z]{2})?)?\/event\/([a-z0-9]+)-updown-(5m|15m)\/?$/i,
   );
   if (liveShortcut) {
     const params = new URLSearchParams(window.location.search);
@@ -12,10 +12,11 @@
     if (params.has("pm_action") || hash === "#pm-local-workspace" || hash === "#pm-local-close") {
       return;
     }
-    const period = liveShortcut[2].toLowerCase();
+    const coin = liveShortcut[2].toLowerCase();
+    const period = liveShortcut[3].toLowerCase();
     const duration = period === "5m" ? 300 : 900;
     const slot = Math.floor(Date.now() / (duration * 1000)) * duration;
-    window.location.replace(`${liveShortcut[1] || ""}/event/btc-updown-${period}-${slot}`);
+    window.location.replace(`${liveShortcut[1] || ""}/event/${coin}-updown-${period}-${slot}`);
   }
 
   // Bridge popup toggle (pmLocalBookRestSync, default enabled) to MAIN-world book-rest-sync.js.

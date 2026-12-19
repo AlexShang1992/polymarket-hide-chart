@@ -2,8 +2,19 @@
   "use strict";
 
   const toolbarId = "pm-local-trend-toolbar";
-  const destination = "https://www.binance.com/zh-CN/trade/BTC_USDT?type=spot#pm-local-chart-fullscreen";
   let pending = false;
+
+  function parseCoinSymbol(pathname = window.location.pathname) {
+    const match = pathname.match(/\/event\/([a-z0-9]+)-updown-\d+[mhd]-\d+\/?$/i);
+    return match ? match[1].toUpperCase() : null;
+  }
+
+  function trendDestination(symbol) {
+    const safe = /^[A-Z0-9]{2,12}$/.test(String(symbol || "").toUpperCase())
+      ? String(symbol).toUpperCase()
+      : "BTC";
+    return `https://www.binance.com/zh-CN/trade/${safe}_USDT?type=spot#pm-local-chart-fullscreen`;
+  }
 
   window.addEventListener("click", (event) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey ||
@@ -12,6 +23,9 @@
       ? event.target.closest("#pm-local-trend-toolbar > a.pm-local-trend-link")
       : null;
     if (!link) return;
+
+    const symbol = parseCoinSymbol() || link.dataset.symbol || "BTC";
+    const destination = trendDestination(symbol);
 
     // Open via background service worker so both windows snap into the left-21% / right-79% layout.
     event.preventDefault();
@@ -37,29 +51,47 @@
       availWidth: window.screen.availWidth,
       availHeight: window.screen.availHeight,
     };
-    chrome.runtime.sendMessage({ type: "pm-open-trend-window", screen: screenInfo }, (reply) => {
+    chrome.runtime.sendMessage({ type: "pm-open-trend-window", symbol, screen: screenInfo }, (reply) => {
       if (chrome.runtime.lastError || !reply?.ok) fallbackOpen();
     });
   }, true);
 
+  function findVisibleBar() {
+    const chart = Array.from(document.querySelectorAll("#price-chart-container"))
+      .find((element) => element.getClientRects().length > 0);
+    const bar = chart?.parentElement?.parentElement;
+    return bar?.matches("div.relative.flex.flex-col") ? bar : null;
+  }
+
   function syncButton() {
     pending = false;
     const existing = document.getElementById(toolbarId);
-    if (!/\/event\/btc-updown-\d+[mhd]-\d+\/?$/i.test(window.location.pathname)) {
+    const symbol = parseCoinSymbol();
+    if (!symbol) {
       existing?.remove();
-      return;
-    }
-    if (existing && existing.isConnected && existing.parentElement?.matches("div.relative.flex.flex-col")) {
       return;
     }
 
     // The chart's grandparent also holds the round navigation. Append after
     // that navigation, directly above the order book, without resizing the plot.
-    const chart = Array.from(document.querySelectorAll("#price-chart-container"))
-      .find((element) => element.getClientRects().length > 0);
-    const bar = chart?.parentElement?.parentElement;
-    if (!bar?.matches("div.relative.flex.flex-col")) return;
-    if (existing?.parentElement === bar) return;
+    const bar = findVisibleBar();
+    if (!bar) return;
+
+    const destination = trendDestination(symbol);
+    const existingLink = existing?.querySelector(":scope > a.pm-local-trend-link");
+    if (existing && existingLink) {
+      if (existingLink.dataset.symbol !== symbol || existingLink.href !== destination) {
+        existingLink.dataset.symbol = symbol;
+        existingLink.href = destination;
+      }
+      if (existing.parentElement === bar) {
+        if (existing.nextElementSibling) bar.append(existing);
+        return;
+      }
+      bar.append(existing);
+      globalThis.pmLocalStreaks?.syncDom?.();
+      return;
+    }
     existing?.remove();
 
     const toolbar = document.createElement("div");
@@ -67,11 +99,13 @@
     const link = document.createElement("a");
     link.className = "pm-local-trend-link";
     link.textContent = "趋势";
+    link.dataset.symbol = symbol;
     link.href = destination;
     link.target = "_blank";
     link.rel = "noopener noreferrer";
     toolbar.append(link);
     bar.append(toolbar);
+    globalThis.pmLocalStreaks?.syncDom?.();
   }
 
   let syncTimer = null;
@@ -101,7 +135,7 @@
         if (change.addedNodes.length === 0 && change.removedNodes.length === 0) return false;
         const el = change.target instanceof Element ? change.target : change.target.parentElement;
         if (!el) return true;
-        if (el.closest("#trade-widget, #pm-local-streak-stats, #pm-local-trend-toolbar")) return false;
+        if (el.closest("#trade-widget, #pm-local-streak-stats, #pm-local-trend-toolbar, #pm-local-coin-switcher, #pm-local-recent-circles")) return false;
         return true;
       });
       if (relevant) scheduleSync(false);
@@ -110,6 +144,9 @@
       subtree: true,
     });
     window.addEventListener("popstate", () => scheduleSync(true));
+    window.addEventListener("resize", () => scheduleSync(false));
+    document.addEventListener("visibilitychange", () => scheduleSync(true));
+    setInterval(() => scheduleSync(false), 1500);
     syncButton();
   }
 

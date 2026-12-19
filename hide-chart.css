@@ -58,8 +58,8 @@ div.flex.flex-col.items-center:has(> button:only-child > a[href$="/tos"]) {
   display: none !important;
 }
 
-/* Hide only the Bitcoin icon in the trade-card header, keeping Up/Down. */
-#trade-widget div.flex.w-full.items-center.gap-3 > span[data-fade-root]:has(> img[src*="BTC"]) {
+/* Hide only the coin icon in the trade-card header, keeping Up/Down. */
+body:has(#price-chart-container) #trade-widget div.flex.w-full.items-center.gap-3 > span[data-fade-root]:has(> img) {
   display: none !important;
 }
 
@@ -180,4 +180,153 @@ div.relative.flex.flex-col:has(> div > #price-chart-container) [style*="--tabs-a
 
 @media (max-width: 550px) {
   #pm-local-trend-toolbar:has(#pm-local-streak-stats) { gap: 6px; }
+}
+
+#pm-local-coin-switcher {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 24px;
+  box-sizing: border-box;
+  background: var(--color-pk-surface, transparent);
+  border-bottom: 1px solid var(--color-pk-border, rgba(128, 128, 128, 0.2));
+  position: relative;
+  z-index: 2;
+  font-variant-numeric: tabular-nums;
+}
+
+#pm-local-coin-switcher > .pm-local-coin-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  box-sizing: border-box;
+  border: 1px solid var(--color-pk-border, rgba(128, 128, 128, 0.3));
+  border-radius: 9999px;
+  background: var(--color-pk-elevated, rgba(128, 128, 128, 0.08));
+  color: var(--color-pk-content-primary, #1f2937);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  text-decoration: none !important;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+#pm-local-coin-switcher > .pm-local-coin-btn:hover {
+  background: var(--color-button-secondary-bg-hover, rgba(128, 128, 128, 0.18));
+}
+
+#pm-local-coin-switcher > .pm-local-coin-btn[data-active="true"] {
+  background: var(--color-pk-content-primary, #111827);
+  border-color: transparent;
+  color: var(--color-pk-surface, #ffffff);
+}
+
+#pm-local-coin-switcher .pm-local-coin-name {
+  font-weight: 600;
+}
+
+#pm-local-coin-switcher .pm-local-coin-streak {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+#pm-local-coin-switcher .pm-local-up {
+  color: var(--color-pk-green-600, #16a34a);
+}
+
+#pm-local-coin-switcher .pm-local-down {
+  color: var(--color-pk-red-500, #dc2626);
+}
+
+#pm-local-coin-switcher > .pm-local-coin-btn[data-active="true"] .pm-local-up {
+  color: #4ade80;
+}
+
+#pm-local-coin-switcher > .pm-local-coin-btn[data-active="true"] .pm-local-down {
+  color: #f87171;
+}
+
+#pm-local-coin-switcher > .pm-local-coin-btn[data-low-liquidity="true"] {
+  border-style: dashed;
+  opacity: 0.78;
+}
+
+#pm-local-coin-switcher > .pm-local-coin-btn[data-low-liquidity="true"]:hover,
+#pm-local-coin-switcher > .pm-local-coin-btn[data-low-liquidity="true"][data-active="true"] {
+  opacity: 1;
+}
+
+#pm-local-coin-switcher .pm-local-coin-warn {
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 9999px;
+  background: rgba(245, 158, 11, 0.16);
+  color: #b45309;
+}
+
+#pm-local-coin-switcher > .pm-local-coin-btn[data-active="true"] .pm-local-coin-warn {
+  background: rgba(251, 191, 36, 0.25);
+  color: #fde68a;
+}
+
+#pm-local-recent-circles {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  box-sizing: border-box;
+  border-radius: 9999px;
+  background: var(--color-pk-elevated, rgba(128, 128, 128, 0.08));
+  border: 1px solid var(--color-pk-border, rgba(128, 128, 128, 0.14));
+  flex-shrink: 0;
+}
+
+#pm-local-recent-circles > .pm-local-recent-circle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  text-decoration: none !important;
+  color: #ffffff;
+  flex-shrink: 0;
+  transition: transform 0.12s ease, opacity 0.12s ease;
+}
+
+#pm-local-recent-circles > .pm-local-recent-circle[data-direction="up"] {
+  background: var(--color-pk-green-600, #16a34a);
+}
+
+#pm-local-recent-circles > .pm-local-recent-circle[data-direction="down"] {
+  background: var(--color-pk-red-500, #ef4444);
+}
+
+#pm-local-recent-circles > .pm-local-recent-circle[data-provisional="true"] {
+  opacity: 0.78;
+  outline: 1px dashed currentColor;
+  outline-offset: 1px;
+}
+
+#pm-local-recent-circles > .pm-local-recent-circle:hover {
+  transform: scale(1.1);
+}
+
+#pm-local-recent-circles > .pm-local-recent-circle svg {
+  width: 9px;
+  height: 9px;
+  display: block;
+  fill: currentColor;
 }

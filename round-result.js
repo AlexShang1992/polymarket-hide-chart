@@ -4,7 +4,12 @@
   const markerClass = "pm-local-round-estimate";
   const duplicateClass = "pm-local-duplicate-round";
   const storageKey = "pm-local-round-prices-v1";
+  const openStorageKey = "pm-local-round-opens-v1";
+  const templateStorageKey = "pm-local-price-templates-v1";
   const results = new Map();
+  const openPrices = new Map();
+  const seriesTemplates = new Map();
+  const attemptedHtml = new Set();
   let sourceCache = null;
   let pendingKey = null;
   let nextRequestAt = 0;
@@ -31,7 +36,7 @@
 
   function syncDuplicates(bar, current) {
     const links = Array.from(bar.querySelectorAll("a[href]"))
-      .filter((anchor) => !anchor.closest("#price-chart-container"))
+      .filter((anchor) => !anchor.closest("#price-chart-container, #pm-local-recent-circles"))
       .map((anchor) => ({ anchor, url: new URL(anchor.href), info: round(new URL(anchor.href)) }))
       .filter(({ url, info }) => url.origin === location.origin && info?.series === current.series);
     const officialStarts = new Set(
@@ -54,20 +59,121 @@
     return { links, officialStarts };
   }
 
+  function parseDollarDisplay(text) {
+    const match = String(text || "").trim().match(/^\$[\d,]+(?:\.(\d{1,8}))?$/);
+    if (!match) return null;
+    const value = price(match[0].replace(/[$,]/g, ""));
+    if (value === null) return null;
+    const decimals = match[1] ? match[1].length : 0;
+    return { value, decimals, halfUlp: 0.5 * Math.pow(10, -decimals) };
+  }
+
+  function readTargetPrice(container) {
+    if (!container) return null;
+    const selector = container.id === "price-chart-container"
+      ? "span.text-heading-2xl"
+      : "#price-chart-container span.text-heading-2xl";
+    for (const node of container.querySelectorAll(selector)) {
+      if (!/目标价格|price\s*to\s*beat/i.test(node.parentElement?.textContent || "")) continue;
+      const text = (node.querySelector(".pk-animated-label__text") || node).textContent.trim();
+      const parsed = parseDollarDisplay(text);
+      if (parsed) return parsed;
+    }
+    return null;
+  }
+
+  function templateSeries(url) {
+    try {
+      const parsed = url instanceof URL ? url : new URL(url, location.href);
+      if (parsed.origin !== location.origin || parsed.pathname !== "/api/crypto/crypto-price") return null;
+      const symbol = parsed.searchParams.get("symbol");
+      const startMs = Date.parse(parsed.searchParams.get("eventStartTime") || "");
+      const endMs = Date.parse(parsed.searchParams.get("endDate") || "");
+      if (!symbol || !Number.isFinite(startMs) || !Number.isFinite(endMs)) return null;
+      const durationSec = Math.round((endMs - startMs) / 1000);
+      if (durationSec !== 300 && durationSec !== 900) return null;
+      return {
+        series: `${symbol.toLowerCase()}-${durationSec === 300 ? "5m" : "15m"}`,
+        startSec: Math.round(startMs / 1000),
+        url: new URL(parsed.href),
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  function rememberTemplate(rawUrl) {
+    const parsed = templateSeries(rawUrl);
+    if (!parsed) return false;
+    const prev = seriesTemplates.get(parsed.series);
+    parsed.url.searchParams.sort();
+    if (prev && prev.href === parsed.url.href) return false;
+    seriesTemplates.set(parsed.series, parsed.url);
+    try {
+      const obj = {};
+      for (const [k, u] of seriesTemplates) obj[k] = u.href;
+      localStorage.setItem(templateStorageKey, JSON.stringify(obj));
+    } catch { /* Optional template cache. */ }
+    return true;
+  }
+
+  function rememberOpen(series, start, value, exact = false, decimals = null, halfUlp = 0) {
+    const num = price(value);
+    if (!series || !Number.isFinite(start) || num === null) return false;
+    const key = `${series}:${start}`;
+    const prev = openPrices.get(key);
+    if (prev && prev.exact && !exact) return false;
+    const nextDecimals = exact ? null : decimals;
+    const nextHalfUlp = exact ? 0 : (Number.isFinite(halfUlp) ? halfUlp : 0);
+    if (prev && prev.value === num && prev.exact === exact &&
+        prev.decimals === nextDecimals && prev.halfUlp === nextHalfUlp) return false;
+    openPrices.set(key, { value: num, exact, decimals: nextDecimals, halfUlp: nextHalfUlp, at: Date.now() });
+    try {
+      const recent = Array.from(openPrices).sort((a, b) => b[1].at - a[1].at).slice(0, 30);
+      localStorage.setItem(openStorageKey, JSON.stringify(Object.fromEntries(recent)));
+    } catch { /* Optional open-price cache. */ }
+    return true;
+  }
+
+  function isDistinctTarget(close, prevOpen, prevExact, prevDecimals = null, prevHalfUlp = 0) {
+    if (!close || prevOpen === null) return false;
+    if (prevExact) return Math.abs(close.value - prevOpen) > close.halfUlp;
+    if (close.decimals === prevDecimals) return close.value !== prevOpen;
+    return close.value !== prevOpen && Math.abs(close.value - prevOpen) > Math.max(close.halfUlp, prevHalfUlp || 0);
+  }
+
   function context() {
     const current = round(new URL(location.href));
-    const chart = Array.from(document.querySelectorAll("#price-chart-container"))
-      .find((element) => element.getClientRects().length > 0);
-    const bar = chart?.parentElement?.parentElement;
-    if (!current || !bar?.matches("div.relative.flex.flex-col")) {
+    if (!current) {
       clearDuplicates();
       globalThis.pmLocalStreaks?.update(null);
       return null;
     }
+    const chart = Array.from(document.querySelectorAll("#price-chart-container"))
+      .find((element) => element.getClientRects().length > 0);
+    const bar = chart?.parentElement?.parentElement;
+    if (!bar?.matches("div.relative.flex.flex-col")) {
+      clearDuplicates();
+      return null;
+    }
     const { links, officialStarts } = syncDuplicates(bar, current);
+
+    const nowMs = Date.now();
+    if (current.start * 1000 <= nowMs && nowMs <= current.end * 1000 + 15000) {
+      const liveOpen = readTargetPrice(chart);
+      if (liveOpen) rememberOpen(current.series, current.start, liveOpen.value, false, liveOpen.decimals, liveOpen.halfUlp);
+    }
 
     // Match the site's actual query, including its TWAP settings. Never
     // substitute spot prices or infer a price source from the coin alone.
+    const iso = (seconds) => new Date(seconds * 1000).toISOString().replace(".000Z", "Z");
+    const cloneFor = (baseUrl, startSec, endSec) => {
+      const cloned = new URL(baseUrl);
+      cloned.searchParams.set("eventStartTime", iso(startSec));
+      cloned.searchParams.set("endDate", iso(endSec));
+      cloned.searchParams.sort();
+      return cloned;
+    };
     let template = (sourceCache?.start === current.start &&
       sourceCache.end === current.end &&
       sourceCache.symbol === current.symbol)
@@ -79,6 +185,7 @@
         if (!name.includes("/api/crypto/crypto-price")) continue;
         try {
           const url = new URL(name, location.href);
+          rememberTemplate(url);
           if (url.origin === location.origin &&
               url.pathname === "/api/crypto/crypto-price" &&
               url.searchParams.get("symbol") === current.symbol &&
@@ -101,17 +208,20 @@
         template.search = new URLSearchParams({ symbol: key[2], eventStartTime: key[3],
           variant: key[4], endDate: key[5], twapEnabled: String(Boolean(key[6])),
           ...(key[6] ? { twapLookbackSeconds: String(key[7]) } : {}) }).toString();
+        rememberTemplate(template);
       }
     }
     if (!template && sourceCache?.series === current.series && sourceCache.symbol === current.symbol) {
-      const cloned = new URL(sourceCache.url);
-      const iso = (seconds) => new Date(seconds * 1000).toISOString().replace(".000Z", "Z");
-      cloned.searchParams.set("eventStartTime", iso(current.start));
-      cloned.searchParams.set("endDate", iso(current.end));
-      cloned.searchParams.sort();
-      template = cloned;
+      template = cloneFor(sourceCache.url, current.start, current.end);
     }
-    if (!template) return null;
+    if (!template && seriesTemplates.has(current.series)) {
+      template = cloneFor(seriesTemplates.get(current.series), current.start, current.end);
+    }
+    if (!template) {
+      globalThis.pmLocalStreaks?.update({ current, priceUrl: null, prices: results });
+      return null;
+    }
+    rememberTemplate(template);
     sourceCache = {
       start: current.start,
       end: current.end,
@@ -133,11 +243,15 @@
     const candidate = candidates[0];
     if (!candidate) return null;
 
-    const url = new URL(template);
-    const iso = (seconds) => new Date(seconds * 1000).toISOString().replace(".000Z", "Z");
-    url.searchParams.set("eventStartTime", iso(candidate.info.start));
-    url.searchParams.set("endDate", iso(candidate.info.end));
-    url.searchParams.sort();
+    const url = cloneFor(template, candidate.info.start, candidate.info.end);
+    if (!results.has(url.href) && candidate.info.end === current.start && current.start * 1000 <= Date.now()) {
+      const savedOpen = openPrices.get(`${candidate.info.series}:${candidate.info.start}`);
+      const close = readTargetPrice(bar);
+      if (savedOpen && isDistinctTarget(close, savedOpen.value, savedOpen.exact, savedOpen.decimals, savedOpen.halfUlp)) {
+        remember(url.href, { openPrice: savedOpen.value, closePrice: close.value }, true);
+        globalThis.pmLocalStreaks?.update({ current, priceUrl: template, prices: results });
+      }
+    }
     return { bar, candidate, key: url.href, url, current };
   }
 
@@ -184,8 +298,40 @@
         if (!existing || (existing.approximate && !value.approximate)) {
           results.set(key, { ...value, direction: value.close >= value.open ? "up" : "down" });
         }
+        const parsed = templateSeries(key);
+        if (parsed) {
+          if (!seriesTemplates.has(parsed.series)) seriesTemplates.set(parsed.series, parsed.url);
+          rememberOpen(parsed.series, parsed.startSec, value.open, !value.approximate);
+        }
       }
     } catch { /* Public price caching is optional; other site storage is untouched. */ }
+    try {
+      const savedOpens = JSON.parse(localStorage.getItem(openStorageKey) || "{}");
+      for (const [key, entry] of Object.entries(savedOpens)) {
+        if (price(entry?.value) === null || !Number.isFinite(entry?.at) ||
+            entry.at > Date.now() || Date.now() - entry.at > 86400000) continue;
+        const prev = openPrices.get(key);
+        if (!prev || (!prev.exact && entry.exact)) {
+          openPrices.set(key, {
+            value: price(entry.value),
+            exact: Boolean(entry.exact),
+            decimals: Number.isInteger(entry.decimals) ? entry.decimals : null,
+            halfUlp: Number.isFinite(entry.halfUlp) ? entry.halfUlp : 0,
+            at: entry.at,
+          });
+        }
+      }
+    } catch { /* Optional open-price cache. */ }
+    try {
+      const savedTemplates = JSON.parse(localStorage.getItem(templateStorageKey) || "{}");
+      for (const [series, rawUrl] of Object.entries(savedTemplates)) {
+        const parsed = templateSeries(rawUrl);
+        if (parsed && parsed.series === series) {
+          parsed.url.searchParams.sort();
+          seriesTemplates.set(series, parsed.url);
+        }
+      }
+    } catch { /* Optional template cache. */ }
   }
 
   function remember(key, data, approximate = false) {
@@ -208,8 +354,8 @@
     if (elapsed < 0 || elapsed > 10000) return;
     const values = Array.from(chart.querySelectorAll("span.text-heading-2xl"))
       .map((element) => (element.querySelector(".pk-animated-label__text") || element).textContent.trim())
-      .filter((text) => /^\$[\d,]+\.\d{2}$/.test(text))
-      .map((text) => Number(text.replace(/[$,]/g, "")));
+      .map((text) => parseDollarDisplay(text)?.value ?? null)
+      .filter((num) => num !== null);
     // Rounded equal displays cannot establish the raw direction safely.
     if (values.length !== 2 || values[0] === values[1]) return;
     const url = new URL(template);
@@ -270,7 +416,7 @@
           query.state.dataUpdatedAt >= info.start * 1000;
   }
 
-  function boundaryPrices(state, previousOpen) {
+  function boundaryPrices(state, previousOpen, previousExact = true) {
     if (price(previousOpen) === null || state.candidate.info.end !== state.current.start ||
         state.current.start * 1000 > Date.now()) return null;
     const opening = Array.from(priceQueries(document))
@@ -279,13 +425,9 @@
     if (close === null) {
       // Client-side navigation may leave only the original page's hydration.
       // Read the labelled opening target, never the moving current price.
-      const node = state.bar.querySelector("#price-chart-container span.text-heading-2xl");
-      const text = (node?.querySelector(".pk-animated-label__text") || node)?.textContent.trim();
-      if (!/目标价格|price\s*to\s*beat/i.test(node?.parentElement.textContent || "") ||
-          !/^\$[\d,]+\.\d{2}$/.test(text || "")) return null;
-      close = price(text.replace(/[$,]/g, ""));
-      // A two-decimal display cannot resolve differences within its rounding.
-      if (close === null || Math.abs(close - previousOpen) <= 0.005) return null;
+      const closeDisplay = readTargetPrice(state.bar);
+      if (!isDistinctTarget(closeDisplay, previousOpen, previousExact)) return null;
+      close = closeDisplay.value;
     }
     return { openPrice: previousOpen, closePrice: close, provisional: true };
   }
@@ -312,7 +454,7 @@
     const timeout = setTimeout(() => controller.abort(), 8000);
     try {
       const response = await fetch(url, { cache: "no-store", signal: controller.signal });
-      return response.ok ? await response[type]() : null;
+      return { status: response.status, data: response.ok ? await response[type]() : null };
     } finally {
       clearTimeout(timeout);
     }
@@ -325,9 +467,22 @@
     if (!state || document.hidden || (results.has(state.key) && !results.get(state.key).approximate) || pendingKey ||
         Date.now() < nextRequestAt) return;
     pendingKey = state.key;
+    let sawRateLimit = false;
     try {
+      let hasApiOpen = false;
       try {
-        const data = await read(state.url, "json");
+        const res = await read(state.url, "json");
+        if (res.status === 429) {
+          sawRateLimit = true;
+          nextRequestAt = Date.now() + 15000;
+          return;
+        }
+        const data = res.data;
+        const apiOpen = price(data?.openPrice);
+        if (apiOpen !== null) {
+          hasApiOpen = true;
+          rememberOpen(state.candidate.info.series, state.candidate.info.start, apiOpen, true);
+        }
         const provisional = data?.completed !== true || data.incomplete !== false;
         if (remember(state.key, data, provisional)) {
           if (!provisional) return;
@@ -335,22 +490,36 @@
         }
         // The prior opening target is already in this compact API response.
         // Do not wait for a historical HTML request to retrieve it a second time.
-        const boundary = boundaryPrices(state, price(data?.openPrice));
+        const boundary = boundaryPrices(state, apiOpen, true);
         if (boundary) {
           remember(state.key, boundary, true);
           return;
         }
       } catch { /* Try the ended event's own chart snapshot next. */ }
-      const html = await read(state.candidate.url, "text");
-      if (html) {
-        const data = chartSnapshot(html, state);
-        if (data) remember(state.key, data, data.provisional === true);
+      if (!sawRateLimit && !hasApiOpen && !attemptedHtml.has(state.key)) {
+        attemptedHtml.add(state.key);
+        if (attemptedHtml.size > 30) {
+          const first = attemptedHtml.values().next().value;
+          attemptedHtml.delete(first);
+        }
+        const htmlRes = await read(state.candidate.url, "text");
+        if (htmlRes.status === 429) {
+          sawRateLimit = true;
+          nextRequestAt = Date.now() + 15000;
+          return;
+        }
+        if (htmlRes.data) {
+          const data = chartSnapshot(htmlRes.data, state);
+          if (data) remember(state.key, data, data.provisional === true);
+        }
       }
     } catch {
       // Never invent a direction when neither price source is ready.
     } finally {
       pendingKey = null;
-      nextRequestAt = Date.now() + 3000;
+      if (!sawRateLimit) {
+        nextRequestAt = Date.now() + (results.has(state.key) ? 10000 : 5000);
+      }
       schedule(true);
     }
   }
@@ -378,22 +547,39 @@
 
   function start() {
     loadSaved();
+    try {
+      if (typeof PerformanceObserver === "function") {
+        new PerformanceObserver((list) => {
+          let updated = false;
+          for (const entry of list.getEntries()) {
+            if (typeof entry?.name === "string" && entry.name.includes("/api/crypto/crypto-price")) {
+              if (rememberTemplate(entry.name)) updated = true;
+            }
+          }
+          if (updated) schedule(false);
+        }).observe({ type: "resource", buffered: true });
+      }
+    } catch { /* Fallback to performance.getEntriesByType and localStorage. */ }
     new MutationObserver((changes) => {
       const relevant = changes.some((change) => {
         if (change.addedNodes.length === 0 && change.removedNodes.length === 0) return false;
         const el = change.target instanceof Element ? change.target : change.target.parentElement;
         if (!el) return true;
-        if (el.closest(`#trade-widget, #pm-local-streak-stats, .${markerClass}`)) return false;
+        if (el.closest(`#trade-widget, #pm-local-streak-stats, #pm-local-coin-switcher, #pm-local-recent-circles, .${markerClass}`)) return false;
         return true;
       });
       if (relevant) schedule(false);
     }).observe(document.documentElement, { childList: true, subtree: true });
     window.addEventListener("popstate", () => schedule(true));
+    window.addEventListener("resize", () => schedule(false));
     window.addEventListener("storage", (event) => {
-      if (event.key === storageKey) { loadSaved(); schedule(true); }
+      if (event.key === storageKey || event.key === openStorageKey || event.key === templateStorageKey) {
+        loadSaved();
+        schedule(true);
+      }
     });
     document.addEventListener("visibilitychange", () => schedule(true));
-    setInterval(() => schedule(false), 3000);
+    setInterval(() => schedule(false), 2000);
     schedule(true);
   }
 
