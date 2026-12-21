@@ -11,11 +11,24 @@
 
   const PUBLIC_STREAM_RE = /^wss:\/\/(?:stream|bstream)\.binance\.com(?::\d+)?(\/(?:stream|ws)(?:\/[^?]*)?(?:\?.*)?)$/i;
   const sockets = new Map();
+  const nativePublicSockets = new Set();
   let nextId = 1;
   let bridgedCount = 0;
   let messageCount = 0;
   let lastMessageAt = 0;
   let lastUrl = null;
+
+  function readMirrorEnabled() {
+    const attr = document.documentElement?.dataset?.pmLocalBnMirror;
+    if (attr === "0") return false;
+    if (attr === "1") return true;
+    try {
+      if (window.localStorage?.getItem("pm-local-bn-mirror") === "0") return false;
+    } catch { /* Ignore storage restrictions. */ }
+    return true;
+  }
+
+  let mirrorEnabled = readMirrorEnabled();
 
   function toMirrorUrl(rawUrl) {
     const match = String(rawUrl || "").match(PUBLIC_STREAM_RE);
@@ -134,14 +147,36 @@
     }
   });
 
+  window.addEventListener("pm-local-bn-mirror-change", () => {
+    const next = readMirrorEnabled();
+    if (next === mirrorEnabled) return;
+    mirrorEnabled = next;
+    if (!mirrorEnabled) {
+      for (const sock of Array.from(sockets.values())) {
+        try { sock.close(4000, "mirror-disabled"); } catch { /* Ignore close error. */ }
+      }
+    } else {
+      for (const sock of Array.from(nativePublicSockets)) {
+        try { sock.close(4000, "mirror-enabled"); } catch { /* Ignore close error. */ }
+      }
+    }
+  });
+
   try {
     window.WebSocket = new Proxy(NativeWebSocket, {
       construct(target, args, newTarget) {
         const mirrorUrl = toMirrorUrl(args[0]);
-        if (mirrorUrl) {
+        if (mirrorUrl && mirrorEnabled) {
           return new BridgedWebSocket(args[0], mirrorUrl);
         }
-        return Reflect.construct(target, args, newTarget);
+        const sock = Reflect.construct(target, args, newTarget);
+        if (mirrorUrl) {
+          nativePublicSockets.add(sock);
+          try {
+            sock.addEventListener("close", () => nativePublicSockets.delete(sock), { once: true });
+          } catch { /* Ignore if non-standard socket. */ }
+        }
+        return sock;
       },
     });
   } catch { /* Leave native WebSocket intact if non-writable. */ }
@@ -155,8 +190,10 @@
           if (s.readyState === 1) openCount += 1;
         }
         return {
+          mirrorEnabled,
           bridgedCount,
           activeCount: sockets.size,
+          nativePublicCount: nativePublicSockets.size,
           openCount,
           messageCount,
           lastMessageAgoMs: lastMessageAt ? Date.now() - lastMessageAt : null,

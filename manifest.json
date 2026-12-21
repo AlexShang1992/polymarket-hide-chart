@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Polymarket · 隐藏原生曲线",
-  "version": "1.0.50",
+  "version": "1.0.61",
   "description": "隐藏 Polymarket 指定区域，支持各币种 5m/15m 涨跌统计与币安左侧分屏全屏趋势入口。",
   "minimum_chrome_version": "111",
   "permissions": ["storage"],
@@ -25,7 +25,7 @@
         "https://www.polymarket.com/*"
       ],
       "css": ["hide-chart.css"],
-      "js": ["round-navigation.js", "coin-switcher.js", "trend-link.js", "streak-stats.js", "round-result.js"],
+      "js": ["round-navigation.js", "coin-switcher.js", "trend-link.js", "streak-stats.js", "round-result.js", "position-badges.js"],
       "run_at": "document_start"
     },
     {
@@ -39,8 +39,8 @@
     },
     {
       "matches": [
-        "https://www.binance.com/*/trade/BTC_USDT*",
-        "https://binance.com/*/trade/BTC_USDT*"
+        "https://www.binance.com/*/trade/*_USDT*",
+        "https://binance.com/*/trade/*_USDT*"
       ],
       "css": ["binance-fullscreen.css"],
       "js": ["binance-fullscreen.js"],
@@ -48,8 +48,8 @@
     },
     {
       "matches": [
-        "https://www.binance.com/*/trade/BTC_USDT*",
-        "https://binance.com/*/trade/BTC_USDT*"
+        "https://www.binance.com/*/trade/*_USDT*",
+        "https://binance.com/*/trade/*_USDT*"
       ],
       "js": ["binance-ws-shim.js"],
       "run_at": "document_start",

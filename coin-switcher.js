@@ -3,8 +3,8 @@
 
   const BAR_ID = "pm-local-coin-switcher";
   const CACHE_PREFIX = "pm-local-coin-switcher-2h-v1";
-  const COINS = ["BTC", "ETH", "SOL", "XRP", "DOGE", "HYPE", "BNB"];
-  const LOW_LIQUIDITY_COINS = new Set(["DOGE", "HYPE", "BNB"]);
+  const COINS = ["BTC", "ETH", "SOL", "XRP", "DOGE", "BNB"];
+  const LOW_LIQUIDITY_COINS = new Set(["DOGE", "BNB"]);
   const WINDOW_SECONDS = 7200; // 2 hours
   const MAX_SLUGS_PER_REQ = 50;
   const PARALLEL_BATCHES = 2;
@@ -26,8 +26,8 @@
     };
   }
 
-  function coinList(route) {
-    return COINS.includes(route.symbol) ? COINS : [...COINS, route.symbol];
+  function coinList() {
+    return COINS;
   }
 
   function liveSlot(duration) {
@@ -226,6 +226,7 @@
         : baseTitle;
       if (btn.title !== title) btn.title = title;
     }
+    globalThis.pmLocalPositionBadges?.syncDom?.();
   }
 
   async function fetchPastResults(slugs) {
@@ -398,7 +399,7 @@
         if (change.addedNodes.length === 0 && change.removedNodes.length === 0) return false;
         const el = change.target instanceof Element ? change.target : change.target.parentElement;
         if (!el) return true;
-        if (el.closest("#trade-widget, #pm-local-streak-stats, #pm-local-trend-toolbar, #pm-local-coin-switcher, #pm-local-recent-circles")) return false;
+        if (el.closest("#trade-widget, #pm-local-streak-stats, #pm-local-trend-toolbar, #pm-local-coin-switcher, #pm-local-recent-circles, .pm-local-pos-badge, .pm-local-coin-pos-dot")) return false;
         return true;
       });
       if (relevant) schedule(false);

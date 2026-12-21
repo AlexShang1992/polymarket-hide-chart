@@ -112,15 +112,15 @@
     const items = [];
     for (let i = 4; i >= 1; i--) {
       const start = state.slot - i * state.duration;
-      if (visiblePillStarts.has(start)) continue;
       const row = state.rows.get(start);
-      if (row && (row.direction === "up" || row.direction === "down")) {
-        items.push({ start, direction: row.direction, provisional: Boolean(row.provisional) });
-      }
+      if (!row || (row.direction !== "up" && row.direction !== "down")) continue;
+      if (row.provisional && visiblePillStarts.has(start)) continue;
+      items.push({ start, direction: row.direction, provisional: Boolean(row.provisional) });
     }
 
     if (items.length === 0) {
       existing?.remove();
+      globalThis.pmLocalSyncDuplicates?.();
       return;
     }
 
@@ -147,14 +147,16 @@
       const link = document.createElement("a");
       link.className = "pm-local-recent-circle";
       link.dataset.direction = item.direction;
+      link.dataset.start = String(item.start);
       if (item.provisional) link.dataset.provisional = "true";
       link.href = `${langPrefix}/event/${state.coinSlug}-updown-${periodSlug}-${item.start}`;
-      const label = `${formatHHMM(item.start)} ${item.direction.toUpperCase()}${item.provisional ? "（暂判）" : ""}`;
+      const label = `${formatHHMM(item.start)}-${formatHHMM(item.start + state.duration)} ${item.direction.toUpperCase()}${item.provisional ? "（暂判）" : ""}`;
       link.setAttribute("aria-label", `${label}，点击查看该期`);
       link.title = `${label}（点击查看该期）`;
       link.append(createTriangleSvg(item.direction));
       box.append(link);
     }
+    globalThis.pmLocalSyncDuplicates?.();
   }
 
   function render(state) {

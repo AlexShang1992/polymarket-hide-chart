@@ -1,6 +1,26 @@
 (() => {
   "use strict";
 
+  // Bridge popup toggle (pmLocalBinanceMirror, default enabled) to MAIN-world binance-ws-shim.js.
+  const mirrorKey = "pmLocalBinanceMirror";
+  const mirrorLocalKey = "pm-local-bn-mirror";
+  const applyMirrorFlag = (value) => {
+    const on = value !== false;
+    document.documentElement.dataset.pmLocalBnMirror = on ? "1" : "0";
+    try { localStorage.setItem(mirrorLocalKey, on ? "1" : "0"); } catch { /* Optional sync cache. */ }
+    window.dispatchEvent(new Event("pm-local-bn-mirror-change"));
+  };
+  if (chrome?.storage?.local) {
+    chrome.storage.local.get(mirrorKey, (stored) => {
+      applyMirrorFlag(stored?.[mirrorKey]);
+    });
+    chrome.storage.onChanged?.addListener((changes, area) => {
+      if (area === "local" && mirrorKey in changes) {
+        applyMirrorFlag(changes[mirrorKey].newValue);
+      }
+    });
+  }
+
   // Bridge MAIN-world binance-ws-shim.js public market streams via background service worker
   // to wss://data-stream.binance.vision (immune to HTTP 451 geo-block and page connect-src CSP).
   const bridgePorts = new Map();
@@ -144,8 +164,36 @@
     });
   }
 
+  const badgeId = "pm-local-binance-coin-badge";
+
+  function parsePairLabel(pathname = window.location.pathname) {
+    const match = String(pathname || "").match(/\/trade\/([a-z0-9]+)_([a-z0-9]+)/i);
+    return match ? match[1].toUpperCase() : null;
+  }
+
+  function ensureCoinBadge() {
+    const label = parsePairLabel();
+    if (!label || !document.body) return;
+    let badge = document.getElementById(badgeId);
+    if (!badge) {
+      badge = document.createElement("div");
+      badge.id = badgeId;
+      badge.setAttribute("aria-label", "当前趋势币种");
+      document.body.append(badge);
+    } else if (badge.parentElement !== document.body) {
+      document.body.append(badge);
+    }
+    if (badge.textContent !== label) badge.textContent = label;
+  }
+
   function start() {
-    observer = new MutationObserver(attempt);
+    ensureCoinBadge();
+    window.addEventListener("popstate", ensureCoinBadge);
+    setInterval(ensureCoinBadge, 1500);
+    observer = new MutationObserver(() => {
+      ensureCoinBadge();
+      attempt();
+    });
     observer.observe(document.documentElement, { childList: true, subtree: true });
     timer = setInterval(attempt, 300);
     attempt();

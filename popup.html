@@ -43,11 +43,13 @@
     #open-workspace:hover {
       background: #0958d9;
     }
-    #close-workspace {
+    #close-workspace,
+    #open-tool {
       background: color-mix(in srgb, CanvasText 8%, Canvas);
       color: CanvasText;
     }
-    #close-workspace:hover {
+    #close-workspace:hover,
+    #open-tool:hover {
       background: color-mix(in srgb, CanvasText 15%, Canvas);
     }
     .toggle-row {
@@ -72,9 +74,14 @@
 <body>
   <button id="open-workspace" type="button">页面+趋势</button>
   <button id="close-workspace" type="button">关闭</button>
+  <button id="open-tool" type="button" title="http://206.187.205.84:8765/">工具</button>
   <label class="toggle-row" title="用官方 REST 实时盘口替代当前积压的 WebSocket">
     <span>盘口加速</span>
     <input id="rest-sync-toggle" type="checkbox" checked>
+  </label>
+  <label class="toggle-row" title="开启：经 data-stream.binance.vision 绕过 451；关闭：直连币安原生行情流">
+    <span>币安镜像</span>
+    <input id="binance-mirror-toggle" type="checkbox" checked>
   </label>
   <script src="popup.js"></script>
 </body>

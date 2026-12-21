@@ -13,6 +13,7 @@
   let sourceCache = null;
   let pendingKey = null;
   let nextRequestAt = 0;
+  let rateLimitStrikes = 0;
   let scheduled = false;
 
   function round(url) {
@@ -44,6 +45,18 @@
         .filter(({ anchor }) => isOfficialCircle(anchor) && anchor.getClientRects().length > 0)
         .map(({ info }) => info.start),
     );
+    const recentBox = bar.querySelector("#pm-local-recent-circles");
+    if (recentBox) {
+      for (const anchor of recentBox.querySelectorAll("a[href]")) {
+        if (anchor.dataset?.provisional === "true") continue;
+        if (anchor.getClientRects().length === 0) continue;
+        try {
+          const parsed = new URL(anchor.href, location.origin);
+          const info = parsed.origin === location.origin ? round(parsed) : null;
+          if (info?.series === current.series) officialStarts.add(info.start);
+        } catch { /* Ignore malformed href. */ }
+      }
+    }
     const hidden = new Set(
       links
         .filter(({ anchor, info }) => !isOfficialCircle(anchor) &&
@@ -95,6 +108,7 @@
       return {
         series: `${symbol.toLowerCase()}-${durationSec === 300 ? "5m" : "15m"}`,
         startSec: Math.round(startMs / 1000),
+        endSec: Math.round(endMs / 1000),
         url: new URL(parsed.href),
       };
     } catch {
@@ -302,6 +316,7 @@
         if (parsed) {
           if (!seriesTemplates.has(parsed.series)) seriesTemplates.set(parsed.series, parsed.url);
           rememberOpen(parsed.series, parsed.startSec, value.open, !value.approximate);
+          rememberOpen(parsed.series, parsed.endSec, value.close, !value.approximate);
         }
       }
     } catch { /* Public price caching is optional; other site storage is untouched. */ }
@@ -340,6 +355,11 @@
     if (open === null || close === null) return false;
     if (approximate && results.has(key) && !results.get(key).approximate) return true;
     results.set(key, { open, close, approximate, at: Date.now(), direction: close >= open ? "up" : "down" });
+    const parsed = templateSeries(key);
+    if (parsed) {
+      rememberOpen(parsed.series, parsed.startSec, open, !approximate);
+      rememberOpen(parsed.series, parsed.endSec, close, !approximate);
+    }
     try {
       const recent = Array.from(results).sort((a, b) => b[1].at - a[1].at).slice(0, 20);
       localStorage.setItem(storageKey, JSON.stringify(Object.fromEntries(recent)));
@@ -460,6 +480,57 @@
     }
   }
 
+  async function tryBtcPastResultsFallback(state) {
+    if (state.current.symbol !== "BTC" || results.has(state.key)) return false;
+    const params = state.url.searchParams;
+    const iso = (seconds) => new Date(seconds * 1000).toISOString().replace(".000Z", "Z");
+    const fbUrl = new URL("/api/past-results", location.origin);
+    const search = new URLSearchParams({
+      symbol: "BTC",
+      variant: params.get("variant") || "fiveminute",
+      assetType: "crypto",
+      currentEventStartTime: iso(state.current.start),
+      count: "2",
+      endDate: iso(state.current.end),
+      twapEnabled: params.get("twapEnabled") || "false",
+    });
+    if (params.get("twapEnabled") === "true" && params.get("twapLookbackSeconds")) {
+      search.set("twapLookbackSeconds", params.get("twapLookbackSeconds"));
+    }
+    fbUrl.search = search.toString();
+    try {
+      const res = await read(fbUrl, "json");
+      if (res.status !== 200 || res.data?.status !== "success") return false;
+      const rows = Array.isArray(res.data?.data?.results) ? res.data.data.results : [];
+      const candStartMs = state.candidate.info.start * 1000;
+      let resolved = false;
+      for (const item of rows) {
+        const startMs = Date.parse(item?.startTime || "");
+        const endMs = Date.parse(item?.endTime || "");
+        const itemOpen = price(item?.openPrice);
+        const itemClose = price(item?.closePrice);
+        if (endMs === candStartMs && itemClose !== null) {
+          rememberOpen(state.candidate.info.series, state.candidate.info.start, itemClose, true);
+          const boundary = boundaryPrices(state, itemClose, true);
+          if (boundary && remember(state.key, boundary, true)) resolved = true;
+        }
+        if (startMs === candStartMs && itemOpen !== null) {
+          rememberOpen(state.candidate.info.series, state.candidate.info.start, itemOpen, true);
+          if (itemClose !== null) {
+            if (remember(state.key, { openPrice: itemOpen, closePrice: itemClose }, false)) resolved = true;
+          } else {
+            const boundary = boundaryPrices(state, itemOpen, true);
+            if (boundary && remember(state.key, boundary, true)) resolved = true;
+          }
+        }
+      }
+      if (resolved) render(context());
+      return resolved;
+    } catch {
+      return false;
+    }
+  }
+
   async function sync() {
     scheduled = false;
     const state = context();
@@ -474,9 +545,12 @@
         const res = await read(state.url, "json");
         if (res.status === 429) {
           sawRateLimit = true;
-          nextRequestAt = Date.now() + 15000;
+          rateLimitStrikes++;
+          nextRequestAt = Date.now() + Math.min(15000, 5000 * rateLimitStrikes);
+          await tryBtcPastResultsFallback(state);
           return;
         }
+        rateLimitStrikes = 0;
         const data = res.data;
         const apiOpen = price(data?.openPrice);
         if (apiOpen !== null) {
@@ -505,7 +579,8 @@
         const htmlRes = await read(state.candidate.url, "text");
         if (htmlRes.status === 429) {
           sawRateLimit = true;
-          nextRequestAt = Date.now() + 15000;
+          rateLimitStrikes++;
+          nextRequestAt = Date.now() + Math.min(15000, 5000 * rateLimitStrikes);
           return;
         }
         if (htmlRes.data) {
@@ -565,7 +640,7 @@
         if (change.addedNodes.length === 0 && change.removedNodes.length === 0) return false;
         const el = change.target instanceof Element ? change.target : change.target.parentElement;
         if (!el) return true;
-        if (el.closest(`#trade-widget, #pm-local-streak-stats, #pm-local-coin-switcher, #pm-local-recent-circles, .${markerClass}`)) return false;
+        if (el.closest(`#trade-widget, #pm-local-streak-stats, #pm-local-coin-switcher, #pm-local-recent-circles, .pm-local-pos-badge, .pm-local-coin-pos-dot, .${markerClass}`)) return false;
         return true;
       });
       if (relevant) schedule(false);
@@ -582,6 +657,8 @@
     setInterval(() => schedule(false), 2000);
     schedule(true);
   }
+
+  globalThis.pmLocalSyncDuplicates = () => schedule(true);
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", start, { once: true });

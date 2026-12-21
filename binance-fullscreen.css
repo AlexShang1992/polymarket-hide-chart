@@ -7,3 +7,18 @@ html.pm-local-binance-trend .trd-orderform-container,
 html.pm-local-binance-trend .chart-title-row {
   display: none !important;
 }
+
+html.pm-local-binance-trend #pm-local-binance-coin-badge {
+  position: fixed;
+  top: 10px;
+  right: 56px;
+  z-index: 2147483647;
+  pointer-events: none;
+  color: #848e9c;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 20px;
+  white-space: nowrap;
+  user-select: none;
+}
