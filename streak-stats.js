@@ -51,6 +51,7 @@
     return Array.from(bar.querySelectorAll("a[href]")).some((anchor) =>
       !anchor.closest("#price-chart-container") &&
       !anchor.closest(`#${recentCirclesId}`) &&
+      !anchor.closest("#pm-local-future-pos-strip") &&
       Array.from(anchor.classList).some((name) => /^bg-pk-(green|red)-\d+(?:\/\d+)?$/.test(name)) &&
       anchor.getClientRects().length > 0,
     );
@@ -98,7 +99,7 @@
     const periodSlug = state.duration === 300 ? "5m" : "15m";
     const visiblePillStarts = new Set();
     for (const anchor of bar.querySelectorAll("a[href]")) {
-      if (anchor.closest("#price-chart-container") || anchor.closest(`#${recentCirclesId}`)) continue;
+      if (anchor.closest("#price-chart-container") || anchor.closest(`#${recentCirclesId}`) || anchor.closest("#pm-local-future-pos-strip")) continue;
       if (anchor.getClientRects().length === 0) continue;
       try {
         const parsed = new URL(anchor.href, location.origin);

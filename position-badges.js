@@ -3,6 +3,8 @@
 
   const BADGE_CLASS = "pm-local-pos-badge";
   const COIN_DOT_CLASS = "pm-local-coin-pos-dot";
+  const FUTURE_STRIP_ID = "pm-local-future-pos-strip";
+  const MENU_BADGE_CLASS = "pm-local-menu-pos-badge";
   const CACHE_KEY = "pm-local-positions-cache-v1";
   const POLL_MS = 10000;
   const ADDRESS_RE = /^0x[a-f0-9]{40}$/i;
@@ -104,8 +106,78 @@
     return `${sign}$${Math.abs(n).toFixed(2)}`;
   }
 
+  function formatLocalTime(seconds) {
+    const d = new Date(seconds * 1000);
+    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  }
+
+  const etDisplayFmt = (() => {
+    try {
+      return new Intl.DateTimeFormat("zh-CN", {
+        timeZone: "America/New_York",
+        hour: "numeric",
+        minute: "2-digit",
+        hour12: true,
+      });
+    } catch { return null; }
+  })();
+
+  const etPartsFmt = (() => {
+    try {
+      return new Intl.DateTimeFormat("en-US", {
+        timeZone: "America/New_York",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      });
+    } catch { return null; }
+  })();
+
+  function formatEtTime(seconds) {
+    if (etDisplayFmt) {
+      try { return etDisplayFmt.format(new Date(seconds * 1000)); } catch { /* Fallback below. */ }
+    }
+    return formatLocalTime(seconds);
+  }
+
+  function etHourMin(seconds) {
+    if (!etPartsFmt) return null;
+    try {
+      const parts = etPartsFmt.formatToParts(new Date(seconds * 1000));
+      const hour = Number(parts.find((p) => p.type === "hour")?.value);
+      const minute = Number(parts.find((p) => p.type === "minute")?.value);
+      if (Number.isInteger(hour) && Number.isInteger(minute)) {
+        return { hour24: hour % 24, minute };
+      }
+    } catch { /* Ignore formatting error. */ }
+    return null;
+  }
+
+  function parseMenuEtTime(text) {
+    const s = String(text || "");
+    const zh = s.match(/(上午|下午)\s*(\d{1,2}):(\d{2})\s*ET/i);
+    if (zh) {
+      let h = Number(zh[2]);
+      const m = Number(zh[3]);
+      if (h === 12) h = zh[1] === "上午" ? 0 : 12;
+      else if (zh[1] === "下午") h += 12;
+      if (h >= 0 && h <= 23 && m >= 0 && m <= 59) return { hour24: h, minute: m };
+    }
+    const en = s.match(/\b(\d{1,2}):(\d{2})\s*(AM|PM)\s*ET\b/i);
+    if (en) {
+      let h = Number(en[1]);
+      const m = Number(en[2]);
+      const isPm = en[3].toUpperCase() === "PM";
+      if (h === 12) h = isPm ? 12 : 0;
+      else if (isPm) h += 12;
+      if (h >= 0 && h <= 23 && m >= 0 && m <= 59) return { hour24: h, minute: m };
+    }
+    return null;
+  }
+
   function clearAll() {
-    for (const el of document.querySelectorAll(`.${BADGE_CLASS}, .${COIN_DOT_CLASS}`)) {
+    document.getElementById(FUTURE_STRIP_ID)?.remove();
+    for (const el of document.querySelectorAll(`.${BADGE_CLASS}, .${COIN_DOT_CLASS}, .${MENU_BADGE_CLASS}`)) {
       el.remove();
     }
     for (const btn of document.querySelectorAll("button[data-pm-has-future-pos]")) {
@@ -145,11 +217,32 @@
     return `${entry.slug}|${u}|${d}`;
   }
 
+  function fillBadgeNodes(container, entry) {
+    const sig = buildSignature(entry);
+    if (container.dataset.signature !== sig) {
+      container.dataset.signature = sig;
+      container.replaceChildren();
+      if (entry.up && entry.up.size > 0) {
+        const s = document.createElement("span");
+        s.className = "pm-local-pos-up";
+        s.textContent = `↑${formatUsd(entry.up.cost)}`;
+        container.append(s);
+      }
+      if (entry.down && entry.down.size > 0) {
+        const s = document.createElement("span");
+        s.className = "pm-local-pos-down";
+        s.textContent = `↓${formatUsd(entry.down.cost)}`;
+        container.append(s);
+      }
+    }
+    const title = buildTitle(entry);
+    if (container.title !== title) container.title = title;
+  }
+
   function renderPillBadges(bar, route) {
     const anchors = Array.from(bar.querySelectorAll("a[href]"))
-      .filter((a) => !a.closest("#price-chart-container, #pm-local-recent-circles, #pm-local-trend-toolbar"));
+      .filter((a) => !a.closest("#price-chart-container, #pm-local-recent-circles, #pm-local-trend-toolbar, #pm-local-future-pos-strip"));
 
-    let maxVisibleStart = 0;
     const seenValid = new Set();
 
     for (const anchor of anchors) {
@@ -160,18 +253,14 @@
       }
 
       let slug = null;
-      let startSec = null;
       try {
         const parsed = new URL(anchor.href, window.location.origin);
         if (parsed.origin !== window.location.origin) {
           existing?.remove();
           continue;
         }
-        const m = parsed.pathname.match(/\/event\/([a-z0-9]+-updown-(?:5m|15m)-(\d+))\/?$/i);
-        if (m) {
-          slug = m[1].toLowerCase();
-          startSec = Number(m[2]);
-        }
+        const m = parsed.pathname.match(/\/event\/([a-z0-9]+-updown-(?:5m|15m)-\d+)\/?$/i);
+        if (m) slug = m[1].toLowerCase();
       } catch { /* Ignore malformed href. */ }
 
       if (!slug) {
@@ -179,7 +268,6 @@
         continue;
       }
       seenValid.add(slug);
-      if (startSec > maxVisibleStart) maxVisibleStart = startSec;
 
       const entry = positionsBySlug.get(slug);
       if (!entry) {
@@ -187,43 +275,22 @@
         continue;
       }
 
-      const sig = buildSignature(entry);
       if (!existing) {
         existing = document.createElement("span");
         existing.className = BADGE_CLASS;
         anchor.append(existing);
       }
-      if (existing.dataset.signature !== sig) {
-        existing.dataset.signature = sig;
-        existing.replaceChildren();
-        if (entry.up && entry.up.size > 0) {
-          const s = document.createElement("span");
-          s.className = "pm-local-pos-up";
-          s.textContent = `↑${formatUsd(entry.up.cost)}`;
-          existing.append(s);
-        }
-        if (entry.down && entry.down.size > 0) {
-          const s = document.createElement("span");
-          s.className = "pm-local-pos-down";
-          s.textContent = `↓${formatUsd(entry.down.cost)}`;
-          existing.append(s);
-        }
-      }
-      const title = buildTitle(entry);
-      if (existing.title !== title) existing.title = title;
+      fillBadgeNodes(existing, entry);
     }
 
-    // Highlight the "More" button if the user holds open future bets beyond the visible pills.
-    const nowMs = Date.now();
-    let hiddenFutureCount = 0;
-    if (route && maxVisibleStart > 0) {
-      for (const entry of positionsBySlug.values()) {
-        if (entry.coin === route.coinSlug && entry.period === route.period &&
-            entry.end * 1000 > nowMs && entry.start > maxVisibleStart && !seenValid.has(entry.slug)) {
-          hiddenFutureCount++;
-        }
-      }
-    }
+    // Collect ALL unsettled open positions for this coin/period not shown on a Row-1 pill.
+    const hiddenEntries = route
+      ? Array.from(positionsBySlug.values())
+        .filter((entry) => entry.coin === route.coinSlug && entry.period === route.period && !seenValid.has(entry.slug))
+        .sort((a, b) => a.start - b.start)
+      : [];
+    const hiddenFutureCount = hiddenEntries.length;
+
     const moreBtn = Array.from(bar.querySelectorAll("button"))
       .find((btn) => /\bMore\b|更多/i.test(btn.textContent || ""));
     for (const btn of bar.querySelectorAll("button[data-pm-has-future-pos]")) {
@@ -240,7 +307,112 @@
         moreBtn.dataset.pmOrigTitle = moreBtn.title || "";
       }
       moreBtn.dataset.pmHasFuturePos = String(hiddenFutureCount);
-      moreBtn.title = `More 中还有 ${hiddenFutureCount} 场未来已下单持仓`;
+      moreBtn.title = `More 中还有 ${hiddenFutureCount} 场未结算持仓`;
+    }
+
+    // Keep an always-visible compact chip strip right after More until each order settles or moves to Row 1.
+    const existingStrip = document.getElementById(FUTURE_STRIP_ID);
+    if (!moreBtn?.parentElement || hiddenEntries.length === 0) {
+      existingStrip?.remove();
+      return;
+    }
+
+    let strip = existingStrip;
+    if (!strip) {
+      strip = document.createElement("div");
+      strip.id = FUTURE_STRIP_ID;
+      strip.setAttribute("role", "group");
+      strip.setAttribute("aria-label", "未结算已下单场次");
+    }
+    if (moreBtn.nextElementSibling !== strip) {
+      moreBtn.after(strip);
+    }
+
+    const sig = hiddenEntries.map((e) => buildSignature(e)).join(";");
+    if (strip.dataset.signature === sig && strip.childElementCount === hiddenEntries.length) return;
+    strip.dataset.signature = sig;
+    strip.replaceChildren();
+
+    const langMatch = window.location.pathname.match(/^(\/[a-z]{2}(?:-[a-z]{2})?)(?=\/event\/)/i);
+    const langPrefix = langMatch ? langMatch[1] : "";
+
+    for (const entry of hiddenEntries) {
+      const chip = document.createElement("a");
+      chip.className = "pm-local-future-pos-chip";
+      chip.href = `${langPrefix}/event/${entry.slug}`;
+      const etText = formatEtTime(entry.end);
+      const timeEl = document.createElement("span");
+      timeEl.className = "pm-local-future-pos-time";
+      timeEl.textContent = etText;
+      chip.append(timeEl);
+      if (entry.up && entry.up.size > 0) {
+        const s = document.createElement("span");
+        s.className = "pm-local-pos-up";
+        s.textContent = `↑${formatUsd(entry.up.cost)}`;
+        chip.append(s);
+      }
+      if (entry.down && entry.down.size > 0) {
+        const s = document.createElement("span");
+        s.className = "pm-local-pos-down";
+        s.textContent = `↓${formatUsd(entry.down.cost)}`;
+        chip.append(s);
+      }
+      chip.title = `美东 ${etText}（本地 ${formatLocalTime(entry.start)}-${formatLocalTime(entry.end)}）\n${buildTitle(entry)}\n点击跳转该期`;
+      strip.append(chip);
+    }
+  }
+
+  function renderMenuBadges(route) {
+    const rawItems = Array.from(document.querySelectorAll(
+      '[role="menu"] [role="menuitem"], [role="menu"] a[href], [data-slot*="menu"] [role="menuitem"], [data-slot*="menu"] a[href]',
+    ));
+    if (rawItems.length === 0) return;
+
+    const itemSet = new Set(rawItems);
+    const items = rawItems.filter((el) => {
+      if (el.tagName === "A") {
+        const outerMenu = el.parentElement?.closest?.('[role="menuitem"]');
+        if (outerMenu && itemSet.has(outerMenu)) return false;
+      }
+      return true;
+    });
+
+    const byEtHm = new Map();
+    for (const entry of positionsBySlug.values()) {
+      if (entry.coin !== route.coinSlug || entry.period !== route.period) continue;
+      const hm = etHourMin(entry.end);
+      if (hm) byEtHm.set(`${hm.hour24}:${hm.minute}`, entry);
+    }
+
+    for (const item of items) {
+      let existing = item.querySelector(`.${MENU_BADGE_CLASS}`);
+      let entry = null;
+      const linkEl = item.tagName === "A" ? item : item.querySelector("a[href]");
+      const hrefVal = linkEl?.getAttribute?.("href") || linkEl?.href || "";
+      if (hrefVal) {
+        try {
+          const parsed = new URL(hrefVal, window.location.origin);
+          if (parsed.origin === window.location.origin) {
+            const m = parsed.pathname.match(/\/event\/([a-z0-9]+-updown-(?:5m|15m)-\d+)\/?$/i);
+            if (m) entry = positionsBySlug.get(m[1].toLowerCase()) || null;
+          }
+        } catch { /* Ignore malformed href. */ }
+      }
+      if (!entry) {
+        const hm = parseMenuEtTime(item.textContent);
+        if (hm) entry = byEtHm.get(`${hm.hour24}:${hm.minute}`) || null;
+      }
+
+      if (!entry) {
+        existing?.remove();
+        continue;
+      }
+      if (!existing) {
+        existing = document.createElement("span");
+        existing.className = MENU_BADGE_CLASS;
+        item.append(existing);
+      }
+      fillBadgeNodes(existing, entry);
     }
   }
 
@@ -297,6 +469,7 @@
     }
     const bar = findVisibleBar();
     if (bar) renderPillBadges(bar, route);
+    renderMenuBadges(route);
     renderCoinDots();
   }
 
@@ -460,7 +633,7 @@
         if (change.addedNodes.length === 0 && change.removedNodes.length === 0) return false;
         const el = change.target instanceof Element ? change.target : change.target.parentElement;
         if (!el) return true;
-        if (el.closest("#trade-widget, #pm-local-streak-stats, #pm-local-trend-toolbar, #pm-local-recent-circles, .pm-local-pos-badge, .pm-local-coin-pos-dot")) {
+        if (el.closest("#trade-widget, #pm-local-streak-stats, #pm-local-trend-toolbar, #pm-local-recent-circles, #pm-local-future-pos-strip, .pm-local-pos-badge, .pm-local-menu-pos-badge, .pm-local-coin-pos-dot")) {
           return false;
         }
         return true;

@@ -37,7 +37,7 @@
 
   function syncDuplicates(bar, current) {
     const links = Array.from(bar.querySelectorAll("a[href]"))
-      .filter((anchor) => !anchor.closest("#price-chart-container, #pm-local-recent-circles"))
+      .filter((anchor) => !anchor.closest("#price-chart-container, #pm-local-recent-circles, #pm-local-future-pos-strip"))
       .map((anchor) => ({ anchor, url: new URL(anchor.href), info: round(new URL(anchor.href)) }))
       .filter(({ url, info }) => url.origin === location.origin && info?.series === current.series);
     const officialStarts = new Set(
@@ -640,7 +640,7 @@
         if (change.addedNodes.length === 0 && change.removedNodes.length === 0) return false;
         const el = change.target instanceof Element ? change.target : change.target.parentElement;
         if (!el) return true;
-        if (el.closest(`#trade-widget, #pm-local-streak-stats, #pm-local-coin-switcher, #pm-local-recent-circles, .pm-local-pos-badge, .pm-local-coin-pos-dot, .${markerClass}`)) return false;
+        if (el.closest(`#trade-widget, #pm-local-streak-stats, #pm-local-coin-switcher, #pm-local-recent-circles, #pm-local-future-pos-strip, .pm-local-pos-badge, .pm-local-menu-pos-badge, .pm-local-coin-pos-dot, .${markerClass}`)) return false;
         return true;
       });
       if (relevant) schedule(false);

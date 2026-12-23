@@ -417,3 +417,56 @@ button[data-pm-has-future-pos]::after {
 #pm-local-coin-switcher > .pm-local-coin-btn[data-active="true"] .pm-local-coin-pos-dot[data-side="down"] {
   background: #f87171;
 }
+
+#pm-local-future-pos-strip {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 100%;
+}
+
+#pm-local-future-pos-strip > .pm-local-future-pos-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  box-sizing: border-box;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  text-decoration: none !important;
+  font-variant-numeric: tabular-nums;
+  background: var(--color-pk-elevated, rgba(128, 128, 128, 0.08));
+  border: 1px solid var(--color-pk-border, rgba(128, 128, 128, 0.22));
+  color: var(--color-pk-content-primary, #1f2937);
+  transition: background-color 0.15s ease;
+}
+
+#pm-local-future-pos-strip > .pm-local-future-pos-chip:hover {
+  background: var(--color-button-secondary-bg-hover, rgba(128, 128, 128, 0.18));
+}
+
+#pm-local-future-pos-strip .pm-local-future-pos-time {
+  font-weight: 500;
+  color: var(--color-pk-content-secondary, #6b7280);
+}
+
+.pm-local-menu-pos-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  background: var(--color-pk-elevated, rgba(128, 128, 128, 0.1));
+  border: 1px solid var(--color-pk-border, rgba(128, 128, 128, 0.22));
+}

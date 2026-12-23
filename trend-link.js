@@ -135,7 +135,7 @@
         if (change.addedNodes.length === 0 && change.removedNodes.length === 0) return false;
         const el = change.target instanceof Element ? change.target : change.target.parentElement;
         if (!el) return true;
-        if (el.closest("#trade-widget, #pm-local-streak-stats, #pm-local-trend-toolbar, #pm-local-coin-switcher, #pm-local-recent-circles, .pm-local-pos-badge, .pm-local-coin-pos-dot")) return false;
+        if (el.closest("#trade-widget, #pm-local-streak-stats, #pm-local-trend-toolbar, #pm-local-coin-switcher, #pm-local-recent-circles, #pm-local-future-pos-strip, .pm-local-pos-badge, .pm-local-menu-pos-badge, .pm-local-coin-pos-dot")) return false;
         return true;
       });
       if (relevant) scheduleSync(false);

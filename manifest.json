@@ -1,10 +1,19 @@
 {
   "manifest_version": 3,
   "name": "Polymarket · 隐藏原生曲线",
-  "version": "1.0.61",
+  "version": "1.0.64",
   "description": "隐藏 Polymarket 指定区域，支持各币种 5m/15m 涨跌统计与币安左侧分屏全屏趋势入口。",
   "minimum_chrome_version": "111",
-  "permissions": ["storage"],
+  "permissions": ["storage", "declarativeNetRequest"],
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "polymarket_block_trackers",
+        "enabled": true,
+        "path": "rules/block-trackers.json"
+      }
+    ]
+  },
   "host_permissions": [
     "https://polymarket.com/*",
     "https://www.polymarket.com/*",
@@ -27,6 +36,15 @@
       "css": ["hide-chart.css"],
       "js": ["round-navigation.js", "coin-switcher.js", "trend-link.js", "streak-stats.js", "round-result.js", "position-badges.js"],
       "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://polymarket.com/*",
+        "https://www.polymarket.com/*"
+      ],
+      "js": ["boost-load.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
     },
     {
       "matches": [
