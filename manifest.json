@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Polymarket · 隐藏原生曲线",
-  "version": "1.0.70",
+  "version": "1.0.75",
   "description": "隐藏 Polymarket 指定区域，支持各币种 5m/15m 涨跌统计与币安左侧分屏全屏趋势入口。",
   "minimum_chrome_version": "111",
   "permissions": ["storage", "declarativeNetRequest", "system.display"],

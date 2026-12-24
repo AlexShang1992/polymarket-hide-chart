@@ -41,9 +41,100 @@
     return `${window.location.origin}${route.langPrefix}/event/${lower}-updown-${route.period}-${route.slot}${EMBED_HASH}`;
   }
 
-  function buildMainUrl(route, coin) {
+  function buildMainUrl(route, coin, slotOverride = null) {
     const lower = coin.toLowerCase();
-    return `${route.langPrefix}/event/${lower}-updown-${route.period}-${route.slot}`;
+    const slot = Number.isInteger(slotOverride) ? slotOverride : route.slot;
+    return `${route.langPrefix}/event/${lower}-updown-${route.period}-${slot}`;
+  }
+
+  const ET_TIME_FMT = new Intl.DateTimeFormat("zh-CN", {
+    timeZone: "America/New_York",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  });
+
+  const LOCAL_HM_FMT = new Intl.DateTimeFormat("zh-CN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+
+  function formatEtSlotLabel(slotSec) {
+    try {
+      // e.g. "下午10:05" -> "下午 10:05" to match Polymarket's native pill
+      return ET_TIME_FMT.format(new Date(slotSec * 1000)).replace(/^(上午|下午|凌晨|中午|晚上)(\d)/, "$1 $2");
+    } catch {
+      return "";
+    }
+  }
+
+  function formatRangeTooltip(startSec, durationSec, dir) {
+    try {
+      const a = LOCAL_HM_FMT.format(new Date(startSec * 1000));
+      const b = LOCAL_HM_FMT.format(new Date((startSec + durationSec) * 1000));
+      return `${a}-${b} ${dir === "up" ? "UP" : "DOWN"}（点击查看该期）`;
+    } catch {
+      return dir === "up" ? "UP" : "DOWN";
+    }
+  }
+
+  function makeTriangleSvg(dir) {
+    const svgNS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(svgNS, "svg");
+    svg.setAttribute("viewBox", "0 0 10 10");
+    svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS(svgNS, "path");
+    path.setAttribute("d", dir === "up" ? "M5 2L9 8H1Z" : "M5 8L9 2H1Z");
+    svg.append(path);
+    return svg;
+  }
+
+  function renderCardHistory(entry, route) {
+    if (!entry || !route) return;
+
+    // 1. Update recent 4 outcome circles from coin-switcher.js shared cache (zero extra API calls).
+    const recent = globalThis.pmLocalCoinSwitcher?.getRecentOutcomes?.(entry.coin, route.slot, route.duration, 4) || [];
+    const key = recent.map((x) => `${x.start}:${x.dir}`).join(",");
+    if (key !== entry.lastCirclesKey) {
+      entry.lastCirclesKey = key;
+      entry.circlesEl.textContent = "";
+      if (recent.length > 0) {
+        entry.circlesEl.style.display = "";
+        for (const item of recent) {
+          const a = document.createElement("a");
+          a.className = "pm-local-mt-circle";
+          a.dataset.direction = item.dir;
+          a.href = buildMainUrl(route, entry.coin, item.start);
+          a.title = formatRangeTooltip(item.start, route.duration, item.dir);
+          a.append(makeTriangleSvg(item.dir));
+          entry.circlesEl.append(a);
+        }
+      } else {
+        entry.circlesEl.style.display = "none";
+      }
+    }
+
+    // 2. Update current round pill using END time (slot + duration) to match Polymarket's native pill (e.g. 10:00-10:05 -> "下午 10:05").
+    const now = Date.now();
+    const isLive = now >= route.slot * 1000 && now < (route.slot + route.duration) * 1000;
+    const label = formatEtSlotLabel(route.slot + route.duration);
+    if (entry.slotTextEl.textContent !== label) {
+      entry.slotTextEl.textContent = label;
+    }
+    entry.slotEl.dataset.live = isLive ? "true" : "false";
+    const slotHref = buildMainUrl(route, entry.coin, route.slot);
+    if (entry.slotEl.getAttribute("href") !== slotHref) {
+      entry.slotEl.href = slotHref;
+    }
+  }
+
+  function syncAllCardHistory() {
+    const route = parseRoute() || currentRoute;
+    if (!enabled || !route) return;
+    for (const entry of cards.values()) {
+      renderCardHistory(entry, route);
+    }
   }
 
   function findAnchorBar() {
@@ -112,9 +203,15 @@
       clearWideLayout();
       return;
     }
-    const tw = document.getElementById("trade-widget");
-    const twRect = tw && tw.getClientRects().length > 0 ? tw.getBoundingClientRect() : null;
+    const tw = Array.from(document.querySelectorAll("#trade-widget"))
+      .find((el) => el.getClientRects().length > 0) || null;
+    const twRect = tw ? tw.getBoundingClientRect() : null;
     const barRect = bar.getBoundingClientRect();
+
+    // If #trade-widget is transiently unmounted during an SPA route swap on desktop, keep current wide-3 width without flashing narrow.
+    if (!twRect && containerEl.dataset.layout === "wide-3" && window.innerWidth >= 980) {
+      return;
+    }
 
     // Desktop 2-column layout: #trade-widget sits to the right of bar.
     if (twRect && twRect.left > barRect.right - 20) {
@@ -189,6 +286,24 @@
     coinLink.href = buildMainUrl(route, coin);
     coinLink.title = `切换到 ${coin} 主页面`;
 
+    const historyGroup = document.createElement("div");
+    historyGroup.className = "pm-local-mt-history";
+
+    const circlesEl = document.createElement("div");
+    circlesEl.className = "pm-local-mt-circles";
+    circlesEl.style.display = "none";
+
+    const slotEl = document.createElement("a");
+    slotEl.className = "pm-local-mt-slot";
+    slotEl.href = buildMainUrl(route, coin);
+    slotEl.title = `切换到 ${coin} 当前局主页面`;
+    const slotDotEl = document.createElement("span");
+    slotDotEl.className = "pm-local-mt-slot-dot";
+    const slotTextEl = document.createElement("span");
+    slotEl.append(slotDotEl, slotTextEl);
+
+    historyGroup.append(circlesEl, slotEl);
+
     const meta = document.createElement("div");
     meta.className = "pm-local-mt-meta";
 
@@ -204,8 +319,8 @@
     reloadBtn.textContent = "↻";
     reloadBtn.title = `刷新 ${coin} 交易面板`;
 
-    meta.append(priceEl, deltaEl, reloadBtn);
-    header.append(coinLink, meta);
+    meta.append(reloadBtn);
+    header.append(coinLink, historyGroup, meta);
 
     const wrap = document.createElement("div");
     wrap.className = "pm-local-mt-frame-wrap";
@@ -228,6 +343,10 @@
       coin,
       card,
       coinLink,
+      circlesEl,
+      slotEl,
+      slotTextEl,
+      lastCirclesKey: "",
       priceEl,
       deltaEl,
       wrap,
@@ -241,6 +360,8 @@
       navTimer: null,
       lastAutoSyncAt: 0,
     };
+
+    renderCardHistory(entry, route);
 
     reloadBtn.addEventListener("click", () => {
       const latest = parseRoute() || route;
@@ -366,6 +487,7 @@
       const entry = cards.get(coin);
       if (!entry) continue;
       entry.coinLink.href = buildMainUrl(route, coin);
+      renderCardHistory(entry, route);
 
       if (wasReattached) {
         // Re-inserting an iframe into the DOM reloads it from its src attribute:
@@ -547,6 +669,15 @@
     }
   }
 
+  function isContainerHealthy() {
+    if (!containerEl || !containerEl.isConnected) return false;
+    const bar = findAnchorBar();
+    if (!bar) return false;
+    if (containerEl.previousElementSibling !== bar) return false;
+    if (containerEl.getClientRects().length === 0) return false;
+    return true;
+  }
+
   function start() {
     if (chrome?.storage?.local) {
       chrome.storage.local.get(STORAGE_KEY, (stored) => {
@@ -567,9 +698,12 @@
         scheduleSync(true);
         return;
       }
-      if (!containerEl || !containerEl.isConnected) {
-        scheduleSync(false);
+      if (!isContainerHealthy()) {
+        scheduleSync(true);
+        return;
       }
+      const bar = findAnchorBar();
+      if (bar) updateWideLayout(bar);
     };
 
     if (typeof MutationObserver === "function") {
@@ -584,11 +718,25 @@
           }
           return true;
         });
-        if (relevant && (!containerEl || !containerEl.isConnected)) {
-          scheduleSync(true);
+        if (relevant) {
+          if (!isContainerHealthy()) {
+            scheduleSync(true);
+          } else {
+            const bar = findAnchorBar();
+            if (bar) updateWideLayout(bar);
+          }
         }
       }).observe(document.documentElement, { childList: true, subtree: true });
     }
+
+    document.addEventListener("click", (event) => {
+      if (!enabled) return;
+      const link = event.target instanceof Element ? event.target.closest('a[href*="/event/"]') : null;
+      if (!link) return;
+      setTimeout(() => scheduleSync(true), 180);
+      setTimeout(() => scheduleSync(true), 600);
+      setTimeout(() => scheduleSync(true), 1300);
+    }, true);
 
     window.addEventListener("popstate", () => scheduleSync(true));
     window.addEventListener("resize", () => {
@@ -599,8 +747,15 @@
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible" && enabled) scheduleSync(true);
     });
-    setInterval(checkRouteChange, 700);
+    setInterval(() => {
+      checkRouteChange();
+      syncAllCardHistory();
+    }, 700);
   }
+
+  globalThis.pmLocalMultiTrade = {
+    syncHistory: syncAllCardHistory,
+  };
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", start, { once: true });

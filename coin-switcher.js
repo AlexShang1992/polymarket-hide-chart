@@ -227,6 +227,7 @@
       if (btn.title !== title) btn.title = title;
     }
     globalThis.pmLocalPositionBadges?.syncDom?.();
+    globalThis.pmLocalMultiTrade?.syncHistory?.();
   }
 
   async function fetchPastResults(slugs) {
@@ -410,6 +411,22 @@
     setInterval(() => schedule(false), 2000);
     schedule(true);
   }
+
+  globalThis.pmLocalCoinSwitcher = {
+    getRecentOutcomes(coin, beforeSlot, duration, count = 4) {
+      if (!active || active.duration !== duration) return [];
+      const map = active.outcomes.get(String(coin || "").toUpperCase());
+      if (!map) return [];
+      const entries = [];
+      for (const [start, dir] of map.entries()) {
+        if (Number.isInteger(start) && start < beforeSlot && (dir === "up" || dir === "down")) {
+          entries.push({ start, dir });
+        }
+      }
+      entries.sort((a, b) => a.start - b.start);
+      return entries.slice(-count);
+    },
+  };
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", start, { once: true });

@@ -224,9 +224,15 @@ div.relative.flex.flex-col:has(> div > #price-chart-container) [style*="--tabs-a
 }
 
 #pm-local-coin-switcher > .pm-local-coin-btn[data-active="true"] {
-  background: var(--color-pk-content-primary, #111827);
-  border-color: transparent;
-  color: var(--color-pk-surface, #ffffff);
+  background: #eaf2ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+
+html.dark #pm-local-coin-switcher > .pm-local-coin-btn[data-active="true"] {
+  background: rgba(59, 130, 246, 0.22);
+  border-color: rgba(96, 165, 250, 0.65);
+  color: #bfdbfe;
 }
 
 #pm-local-coin-switcher .pm-local-coin-name {
@@ -250,10 +256,18 @@ div.relative.flex.flex-col:has(> div > #price-chart-container) [style*="--tabs-a
 }
 
 #pm-local-coin-switcher > .pm-local-coin-btn[data-active="true"] .pm-local-up {
-  color: #4ade80;
+  color: var(--color-pk-green-600, #16a34a);
 }
 
 #pm-local-coin-switcher > .pm-local-coin-btn[data-active="true"] .pm-local-down {
+  color: var(--color-pk-red-500, #dc2626);
+}
+
+html.dark #pm-local-coin-switcher > .pm-local-coin-btn[data-active="true"] .pm-local-up {
+  color: #4ade80;
+}
+
+html.dark #pm-local-coin-switcher > .pm-local-coin-btn[data-active="true"] .pm-local-down {
   color: #f87171;
 }
 
@@ -278,8 +292,36 @@ div.relative.flex.flex-col:has(> div > #price-chart-container) [style*="--tabs-a
 }
 
 #pm-local-coin-switcher > .pm-local-coin-btn[data-active="true"] .pm-local-coin-warn {
+  background: rgba(245, 158, 11, 0.16);
+  color: #b45309;
+}
+
+html.dark #pm-local-coin-switcher > .pm-local-coin-btn[data-active="true"] .pm-local-coin-warn {
   background: rgba(251, 191, 36, 0.25);
   color: #fde68a;
+}
+
+/* Soften Polymarket's native black active round pill to match the gentle blue active theme. */
+div.relative.flex.flex-col:has(> div > #price-chart-container) a[href*="-updown-"] > .rounded-full.bg-pk-gray-900 {
+  background-color: #eaf2ff !important;
+  border-color: #93c5fd !important;
+  color: #1d4ed8 !important;
+}
+
+div.relative.flex.flex-col:has(> div > #price-chart-container) a[href*="-updown-"] > .rounded-full.bg-pk-gray-900 > span:not(.pm-local-round-estimate):not([class*="bg-pk-red"]):not([class*="bg-red"]),
+div.relative.flex.flex-col:has(> div > #price-chart-container) a[href*="-updown-"] > .rounded-full.bg-pk-gray-900 p {
+  color: #1d4ed8 !important;
+}
+
+html.dark div.relative.flex.flex-col:has(> div > #price-chart-container) a[href*="-updown-"] > .rounded-full.bg-pk-gray-900 {
+  background-color: rgba(59, 130, 246, 0.22) !important;
+  border-color: rgba(96, 165, 250, 0.65) !important;
+  color: #bfdbfe !important;
+}
+
+html.dark div.relative.flex.flex-col:has(> div > #price-chart-container) a[href*="-updown-"] > .rounded-full.bg-pk-gray-900 > span:not(.pm-local-round-estimate):not([class*="bg-pk-red"]):not([class*="bg-red"]),
+html.dark div.relative.flex.flex-col:has(> div > #price-chart-container) a[href*="-updown-"] > .rounded-full.bg-pk-gray-900 p {
+  color: #bfdbfe !important;
 }
 
 #pm-local-recent-circles {
@@ -411,10 +453,18 @@ button[data-pm-has-future-pos]::after {
 }
 
 #pm-local-coin-switcher > .pm-local-coin-btn[data-active="true"] .pm-local-coin-pos-dot[data-side="up"] {
-  background: #4ade80;
+  background: var(--color-pk-green-600, #16a34a);
 }
 
 #pm-local-coin-switcher > .pm-local-coin-btn[data-active="true"] .pm-local-coin-pos-dot[data-side="down"] {
+  background: var(--color-pk-red-500, #ef4444);
+}
+
+html.dark #pm-local-coin-switcher > .pm-local-coin-btn[data-active="true"] .pm-local-coin-pos-dot[data-side="up"] {
+  background: #4ade80;
+}
+
+html.dark #pm-local-coin-switcher > .pm-local-coin-btn[data-active="true"] .pm-local-coin-pos-dot[data-side="down"] {
   background: #f87171;
 }
 
@@ -514,8 +564,7 @@ html.pm-local-multi-trade-wide aside:has(#trade-widget) > div.sticky {
 #pm-local-multi-trade .pm-local-mt-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   padding: 4px 6px 6px;
   font-variant-numeric: tabular-nums;
 }
@@ -523,7 +572,8 @@ html.pm-local-multi-trade-wide aside:has(#trade-widget) > div.sticky {
 #pm-local-multi-trade .pm-local-mt-coin {
   display: inline-flex;
   align-items: center;
-  height: 22px;
+  flex-shrink: 0;
+  height: 24px;
   padding: 0 9px;
   border-radius: 9999px;
   font-size: 12px;
@@ -533,6 +583,97 @@ html.pm-local-multi-trade-wide aside:has(#trade-widget) > div.sticky {
   background: var(--color-pk-elevated, rgba(128, 128, 128, 0.12));
   color: var(--color-pk-content-primary, #1f2937);
   border: 1px solid var(--color-pk-border, rgba(128, 128, 128, 0.22));
+}
+
+#pm-local-multi-trade .pm-local-mt-history {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+#pm-local-multi-trade .pm-local-mt-circles {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 7px;
+  box-sizing: border-box;
+  border-radius: 9999px;
+  background: var(--color-pk-elevated, rgba(128, 128, 128, 0.08));
+  border: 1px solid var(--color-pk-border, rgba(128, 128, 128, 0.16));
+  flex-shrink: 0;
+}
+
+#pm-local-multi-trade .pm-local-mt-circle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  color: #ffffff;
+  text-decoration: none !important;
+  flex-shrink: 0;
+  transition: transform 0.12s ease;
+}
+
+#pm-local-multi-trade .pm-local-mt-circle[data-direction="up"] {
+  background: var(--color-pk-green-600, #16a34a);
+}
+
+#pm-local-multi-trade .pm-local-mt-circle[data-direction="down"] {
+  background: var(--color-pk-red-500, #ef4444);
+}
+
+#pm-local-multi-trade .pm-local-mt-circle:hover {
+  transform: scale(1.12);
+}
+
+#pm-local-multi-trade .pm-local-mt-circle svg {
+  width: 8px;
+  height: 8px;
+  display: block;
+  fill: currentColor;
+}
+
+#pm-local-multi-trade .pm-local-mt-slot {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  box-sizing: border-box;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  text-decoration: none !important;
+  background: #eaf2ff;
+  border: 1px solid #93c5fd;
+  color: #1d4ed8;
+  flex-shrink: 0;
+}
+
+html.dark #pm-local-multi-trade .pm-local-mt-slot {
+  background: rgba(59, 130, 246, 0.22);
+  border-color: rgba(96, 165, 250, 0.65);
+  color: #bfdbfe;
+}
+
+#pm-local-multi-trade .pm-local-mt-slot-dot {
+  display: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ef4444;
+  flex-shrink: 0;
+}
+
+#pm-local-multi-trade .pm-local-mt-slot[data-live="true"] .pm-local-mt-slot-dot {
+  display: inline-block;
 }
 
 #pm-local-multi-trade .pm-local-mt-card[data-current="true"] .pm-local-mt-coin {
@@ -545,7 +686,8 @@ html.pm-local-multi-trade-wide aside:has(#trade-widget) > div.sticky {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-width: 0;
+  margin-left: auto;
+  flex-shrink: 0;
   font-size: 12px;
   font-weight: 600;
 }
@@ -591,7 +733,6 @@ html.pm-local-multi-trade-wide aside:has(#trade-widget) > div.sticky {
   position: relative;
   width: 100%;
   overflow: hidden;
-  border-radius: 14px;
   transition: height 0.15s ease;
 }
 
