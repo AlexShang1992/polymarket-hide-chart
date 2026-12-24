@@ -10,9 +10,10 @@
   const openPrices = new Map();
   const seriesTemplates = new Map();
   const attemptedHtml = new Set();
+  const nextRequestAtByKey = new Map();
   let sourceCache = null;
   let pendingKey = null;
-  let nextRequestAt = 0;
+  let rateLimitUntil = 0;
   let rateLimitStrikes = 0;
   let scheduled = false;
 
@@ -253,20 +254,51 @@
         anchor.getClientRects().length > 0 &&
         // Existing native result circles are already clear; keep them intact.
         !isOfficialCircle(anchor))
-      .sort((a, b) => b.info.start - a.info.start);
-    const candidate = candidates[0];
-    if (!candidate) return null;
+      .sort((a, b) => b.info.start - a.info.start)
+      .slice(0, 4);
+    if (candidates.length === 0) return null;
 
-    const url = cloneFor(template, candidate.info.start, candidate.info.end);
-    if (!results.has(url.href) && candidate.info.end === current.start && current.start * 1000 <= Date.now()) {
-      const savedOpen = openPrices.get(`${candidate.info.series}:${candidate.info.start}`);
-      const close = readTargetPrice(bar);
-      if (savedOpen && isDistinctTarget(close, savedOpen.value, savedOpen.exact, savedOpen.decimals, savedOpen.halfUlp)) {
-        remember(url.href, { openPrice: savedOpen.value, closePrice: close.value }, true);
-        globalThis.pmLocalStreaks?.update({ current, priceUrl: template, prices: results });
+    let derivedAny = false;
+    const items = candidates.map((candidate) => {
+      const url = cloneFor(template, candidate.info.start, candidate.info.end);
+      if (!results.has(url.href)) {
+        const savedOpen = openPrices.get(`${candidate.info.series}:${candidate.info.start}`);
+        if (savedOpen) {
+          if (candidate.info.end === current.start && current.start * 1000 <= Date.now()) {
+            const close = readTargetPrice(bar);
+            if (isDistinctTarget(close, savedOpen.value, savedOpen.exact, savedOpen.decimals, savedOpen.halfUlp)) {
+              remember(url.href, { openPrice: savedOpen.value, closePrice: close.value }, true);
+              derivedAny = true;
+            }
+          } else {
+            const nextOpen = openPrices.get(`${candidate.info.series}:${candidate.info.end}`);
+            if (nextOpen && (nextOpen.exact || savedOpen.exact
+              ? Math.abs(nextOpen.value - savedOpen.value) > Math.max(nextOpen.halfUlp || 0, savedOpen.halfUlp || 0)
+              : nextOpen.value !== savedOpen.value)) {
+              remember(url.href, { openPrice: savedOpen.value, closePrice: nextOpen.value }, !(savedOpen.exact && nextOpen.exact));
+              derivedAny = true;
+            }
+          }
+        }
       }
+      return { bar, candidate, key: url.href, url, current };
+    });
+    if (derivedAny) {
+      globalThis.pmLocalStreaks?.update({ current, priceUrl: template, prices: results });
     }
-    return { bar, candidate, key: url.href, url, current };
+    return { bar, current, items };
+  }
+
+  function lookupOfficialFallback(info) {
+    try {
+      const duration = info.end - info.start;
+      const list = globalThis.pmLocalCoinSwitcher?.getRecentOutcomes?.(info.symbol, info.end, duration, 0);
+      if (!Array.isArray(list)) return null;
+      const hit = list.find((entry) => entry.start === info.start);
+      return hit?.dir === "up" || hit?.dir === "down" ? hit.dir : null;
+    } catch {
+      return null;
+    }
   }
 
   function price(value) {
@@ -278,27 +310,47 @@
 
   function render(state) {
     document.getElementById("pm-local-round-result")?.remove();
-    const result = state && results.get(state.key);
-    const anchor = state?.candidate.anchor;
-    let marker = anchor?.querySelector(`.${markerClass}`);
+    const activeMarkers = new Set();
+    const items = state?.items || [];
+
+    for (const item of items) {
+      const anchor = item.candidate.anchor;
+      const result = results.get(item.key);
+      const fallbackDir = result ? null : lookupOfficialFallback(item.candidate.info);
+      if (!result && !fallbackDir) continue;
+
+      let marker = anchor.querySelector(`.${markerClass}`);
+      if (!marker) {
+        marker = document.createElement("span");
+        marker.className = markerClass;
+        (anchor.querySelector(":scope > div") || anchor).append(marker);
+      }
+      activeMarkers.add(marker);
+
+      if (result) {
+        const signature = `${item.key}:${result.open}:${result.close}:${Boolean(result.approximate)}`;
+        if (marker.dataset.signature === signature) continue;
+        marker.dataset.signature = signature;
+        marker.dataset.direction = result.direction;
+        marker.textContent = result.direction === "up" ? "↑" : "↓";
+        marker.setAttribute("aria-label", `按价格暂判 ${result.direction.toUpperCase()}，非官方结果`);
+        marker.title = `目标价：${result.open}\n结束价：${result.close}\n` +
+          (result.approximate ? "当前为价格暂判；原站价格数据更新后自动校正。\n" : "") +
+          "按价格暂判，非官方结算；官方方向出现后自动移除。";
+      } else {
+        const signature = `${item.key}:past:${fallbackDir}`;
+        if (marker.dataset.signature === signature) continue;
+        marker.dataset.signature = signature;
+        marker.dataset.direction = fallbackDir;
+        marker.textContent = fallbackDir === "up" ? "↑" : "↓";
+        marker.setAttribute("aria-label", `历史接口结果 ${fallbackDir.toUpperCase()}`);
+        marker.title = "来自历史结果接口（等待页面圆点刷新）。";
+      }
+    }
+
     for (const element of document.querySelectorAll(`.${markerClass}`)) {
-      if (!result || element !== marker) element.remove();
+      if (!activeMarkers.has(element)) element.remove();
     }
-    if (!result) return;
-    if (!marker) {
-      marker = document.createElement("span");
-      marker.className = markerClass;
-      (anchor.querySelector(":scope > div") || anchor).append(marker);
-    }
-    const signature = `${state.key}:${result.open}:${result.close}:${Boolean(result.approximate)}`;
-    if (marker.dataset.signature === signature) return;
-    marker.dataset.signature = signature;
-    marker.dataset.direction = result.direction;
-    marker.textContent = result.direction === "up" ? "↑" : "↓";
-    marker.setAttribute("aria-label", `按价格暂判 ${result.direction.toUpperCase()}，非官方结果`);
-    marker.title = `目标价：${result.open}\n结束价：${result.close}\n` +
-      (result.approximate ? "当前为价格暂判；原站价格数据更新后自动校正。\n" : "") +
-      "按价格暂判，非官方结算；官方方向出现后自动移除。";
   }
 
   function loadSaved() {
@@ -436,20 +488,28 @@
           query.state.dataUpdatedAt >= info.start * 1000;
   }
 
-  function boundaryPrices(state, previousOpen, previousExact = true) {
-    if (price(previousOpen) === null || state.candidate.info.end !== state.current.start ||
-        state.current.start * 1000 > Date.now()) return null;
-    const opening = Array.from(priceQueries(document))
-      .find((query) => matchesPriceQuery(query, state.current, state));
-    let close = price(opening?.state.data?.openPrice);
-    if (close === null) {
-      // Client-side navigation may leave only the original page's hydration.
-      // Read the labelled opening target, never the moving current price.
-      const closeDisplay = readTargetPrice(state.bar);
-      if (!isDistinctTarget(closeDisplay, previousOpen, previousExact)) return null;
-      close = closeDisplay.value;
+  function boundaryPrices(item, previousOpen, previousExact = true) {
+    if (price(previousOpen) === null) return null;
+    if (item.candidate.info.end === item.current.start && item.current.start * 1000 <= Date.now()) {
+      const opening = Array.from(priceQueries(document))
+        .find((query) => matchesPriceQuery(query, item.current, item));
+      let close = price(opening?.state.data?.openPrice);
+      if (close === null) {
+        // Client-side navigation may leave only the original page's hydration.
+        // Read the labelled opening target, never the moving current price.
+        const closeDisplay = readTargetPrice(item.bar);
+        if (!isDistinctTarget(closeDisplay, previousOpen, previousExact)) return null;
+        close = closeDisplay.value;
+      }
+      return { openPrice: previousOpen, closePrice: close, provisional: true };
     }
-    return { openPrice: previousOpen, closePrice: close, provisional: true };
+    const nextOpen = openPrices.get(`${item.candidate.info.series}:${item.candidate.info.end}`);
+    if (nextOpen && (nextOpen.exact || previousExact
+      ? Math.abs(nextOpen.value - previousOpen) > (nextOpen.halfUlp || 0)
+      : nextOpen.value !== previousOpen)) {
+      return { openPrice: previousOpen, closePrice: nextOpen.value, provisional: true };
+    }
+    return null;
   }
 
   function chartSnapshot(html, state) {
@@ -480,18 +540,18 @@
     }
   }
 
-  async function tryBtcPastResultsFallback(state) {
-    if (state.current.symbol !== "BTC" || results.has(state.key)) return false;
-    const params = state.url.searchParams;
+  async function tryPastResultsFallback(item) {
+    if (results.has(item.key)) return false;
+    const params = item.url.searchParams;
     const iso = (seconds) => new Date(seconds * 1000).toISOString().replace(".000Z", "Z");
     const fbUrl = new URL("/api/past-results", location.origin);
     const search = new URLSearchParams({
-      symbol: "BTC",
+      symbol: item.current.symbol,
       variant: params.get("variant") || "fiveminute",
       assetType: "crypto",
-      currentEventStartTime: iso(state.current.start),
-      count: "2",
-      endDate: iso(state.current.end),
+      currentEventStartTime: iso(item.current.start),
+      count: "4",
+      endDate: iso(item.current.end),
       twapEnabled: params.get("twapEnabled") || "false",
     });
     if (params.get("twapEnabled") === "true" && params.get("twapLookbackSeconds")) {
@@ -502,26 +562,36 @@
       const res = await read(fbUrl, "json");
       if (res.status !== 200 || res.data?.status !== "success") return false;
       const rows = Array.isArray(res.data?.data?.results) ? res.data.data.results : [];
-      const candStartMs = state.candidate.info.start * 1000;
+      const candStartMs = item.candidate.info.start * 1000;
       let resolved = false;
-      for (const item of rows) {
-        const startMs = Date.parse(item?.startTime || "");
-        const endMs = Date.parse(item?.endTime || "");
-        const itemOpen = price(item?.openPrice);
-        const itemClose = price(item?.closePrice);
-        if (endMs === candStartMs && itemClose !== null) {
-          rememberOpen(state.candidate.info.series, state.candidate.info.start, itemClose, true);
-          const boundary = boundaryPrices(state, itemClose, true);
-          if (boundary && remember(state.key, boundary, true)) resolved = true;
-        }
-        if (startMs === candStartMs && itemOpen !== null) {
-          rememberOpen(state.candidate.info.series, state.candidate.info.start, itemOpen, true);
+      for (const row of rows) {
+        const startMs = Date.parse(row?.startTime || "");
+        const endMs = Date.parse(row?.endTime || "");
+        const itemOpen = price(row?.openPrice);
+        const itemClose = price(row?.closePrice);
+        if (Number.isFinite(startMs) && Number.isFinite(endMs) && itemOpen !== null) {
+          const startSec = Math.round(startMs / 1000);
+          const endSec = Math.round(endMs / 1000);
+          rememberOpen(item.candidate.info.series, startSec, itemOpen, true);
           if (itemClose !== null) {
-            if (remember(state.key, { openPrice: itemOpen, closePrice: itemClose }, false)) resolved = true;
-          } else {
-            const boundary = boundaryPrices(state, itemOpen, true);
-            if (boundary && remember(state.key, boundary, true)) resolved = true;
+            rememberOpen(item.candidate.info.series, endSec, itemClose, true);
+            const rowUrl = new URL(item.url);
+            rowUrl.searchParams.set("eventStartTime", iso(startSec));
+            rowUrl.searchParams.set("endDate", iso(endSec));
+            rowUrl.searchParams.sort();
+            if (remember(rowUrl.href, { openPrice: itemOpen, closePrice: itemClose }, false)) {
+              if (startMs === candStartMs) resolved = true;
+            }
           }
+        }
+        if (endMs === candStartMs && itemClose !== null) {
+          rememberOpen(item.candidate.info.series, item.candidate.info.start, itemClose, true);
+          const boundary = boundaryPrices(item, itemClose, true);
+          if (boundary && remember(item.key, boundary, true)) resolved = true;
+        }
+        if (startMs === candStartMs && itemOpen !== null && itemClose === null) {
+          const boundary = boundaryPrices(item, itemOpen, true);
+          if (boundary && remember(item.key, boundary, true)) resolved = true;
         }
       }
       if (resolved) render(context());
@@ -531,23 +601,38 @@
     }
   }
 
+  function pickNextItemToFetch(state, now) {
+    const items = state?.items || [];
+    // Prioritize candidates that have NO result yet before re-confirming approximate ones.
+    const missing = items.find((item) =>
+      !results.has(item.key) && now >= (nextRequestAtByKey.get(item.key) || 0));
+    if (missing) return missing;
+    return items.find((item) => {
+      const existing = results.get(item.key);
+      return existing?.approximate && now >= (nextRequestAtByKey.get(item.key) || 0);
+    }) || null;
+  }
+
   async function sync() {
     scheduled = false;
     const state = context();
     render(state);
-    if (!state || document.hidden || (results.has(state.key) && !results.get(state.key).approximate) || pendingKey ||
-        Date.now() < nextRequestAt) return;
-    pendingKey = state.key;
+    const now = Date.now();
+    if (!state || document.hidden || pendingKey || now < rateLimitUntil) return;
+    const target = pickNextItemToFetch(state, now);
+    if (!target) return;
+
+    pendingKey = target.key;
     let sawRateLimit = false;
     try {
       let hasApiOpen = false;
       try {
-        const res = await read(state.url, "json");
+        const res = await read(target.url, "json");
         if (res.status === 429) {
           sawRateLimit = true;
           rateLimitStrikes++;
-          nextRequestAt = Date.now() + Math.min(15000, 5000 * rateLimitStrikes);
-          await tryBtcPastResultsFallback(state);
+          rateLimitUntil = Date.now() + Math.min(15000, 5000 * rateLimitStrikes);
+          await tryPastResultsFallback(target);
           return;
         }
         rateLimitStrikes = 0;
@@ -555,37 +640,37 @@
         const apiOpen = price(data?.openPrice);
         if (apiOpen !== null) {
           hasApiOpen = true;
-          rememberOpen(state.candidate.info.series, state.candidate.info.start, apiOpen, true);
+          rememberOpen(target.candidate.info.series, target.candidate.info.start, apiOpen, true);
         }
         const provisional = data?.completed !== true || data.incomplete !== false;
-        if (remember(state.key, data, provisional)) {
+        if (remember(target.key, data, provisional)) {
           if (!provisional) return;
           render(context());
         }
         // The prior opening target is already in this compact API response.
         // Do not wait for a historical HTML request to retrieve it a second time.
-        const boundary = boundaryPrices(state, apiOpen, true);
+        const boundary = boundaryPrices(target, apiOpen, true);
         if (boundary) {
-          remember(state.key, boundary, true);
+          remember(target.key, boundary, true);
           return;
         }
       } catch { /* Try the ended event's own chart snapshot next. */ }
-      if (!sawRateLimit && !hasApiOpen && !attemptedHtml.has(state.key)) {
-        attemptedHtml.add(state.key);
+      if (!sawRateLimit && !hasApiOpen && !attemptedHtml.has(target.key)) {
+        attemptedHtml.add(target.key);
         if (attemptedHtml.size > 30) {
           const first = attemptedHtml.values().next().value;
           attemptedHtml.delete(first);
         }
-        const htmlRes = await read(state.candidate.url, "text");
+        const htmlRes = await read(target.candidate.url, "text");
         if (htmlRes.status === 429) {
           sawRateLimit = true;
           rateLimitStrikes++;
-          nextRequestAt = Date.now() + Math.min(15000, 5000 * rateLimitStrikes);
+          rateLimitUntil = Date.now() + Math.min(15000, 5000 * rateLimitStrikes);
           return;
         }
         if (htmlRes.data) {
-          const data = chartSnapshot(htmlRes.data, state);
-          if (data) remember(state.key, data, data.provisional === true);
+          const data = chartSnapshot(htmlRes.data, target);
+          if (data) remember(target.key, data, data.provisional === true);
         }
       }
     } catch {
@@ -593,7 +678,11 @@
     } finally {
       pendingKey = null;
       if (!sawRateLimit) {
-        nextRequestAt = Date.now() + (results.has(state.key) ? 10000 : 5000);
+        nextRequestAtByKey.set(target.key, Date.now() + (results.has(target.key) ? 10000 : 5000));
+        if (nextRequestAtByKey.size > 40) {
+          const oldest = nextRequestAtByKey.keys().next().value;
+          nextRequestAtByKey.delete(oldest);
+        }
       }
       schedule(true);
     }
