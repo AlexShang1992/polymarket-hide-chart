@@ -424,7 +424,7 @@
         }
       }
       entries.sort((a, b) => a.start - b.start);
-      return entries.slice(-count);
+      return count > 0 ? entries.slice(-count) : entries;
     },
   };
 

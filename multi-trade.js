@@ -90,17 +90,94 @@
     return svg;
   }
 
+  function formatRangeOnly(startSec, durationSec) {
+    try {
+      const a = LOCAL_HM_FMT.format(new Date(startSec * 1000));
+      const b = LOCAL_HM_FMT.format(new Date((startSec + durationSec) * 1000));
+      return `${a}-${b}`;
+    } catch {
+      return "";
+    }
+  }
+
+  function makeChevronSvg() {
+    const svgNS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(svgNS, "svg");
+    svg.setAttribute("viewBox", "0 0 12 12");
+    svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS(svgNS, "path");
+    path.setAttribute("d", "M2.5 4.5L6 8L9.5 4.5");
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", "currentColor");
+    path.setAttribute("stroke-width", "1.6");
+    path.setAttribute("stroke-linecap", "round");
+    path.setAttribute("stroke-linejoin", "round");
+    svg.append(path);
+    return svg;
+  }
+
+  function closeAllPastMenus(exceptCoin = null) {
+    for (const [coin, entry] of cards.entries()) {
+      if (coin === exceptCoin) continue;
+      if (entry.pastOpen) {
+        entry.pastOpen = false;
+        entry.pastBtn.setAttribute("aria-expanded", "false");
+        entry.pastMenuEl.style.display = "none";
+      }
+    }
+  }
+
+  function renderPastMenu(entry, route, olderItems) {
+    entry.pastMenuEl.textContent = "";
+    if (!olderItems || olderItems.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "pm-local-mt-past-empty";
+      empty.textContent = "暂无更早历史记录";
+      entry.pastMenuEl.append(empty);
+      return;
+    }
+    // Show newest-first among the older rounds (strictly non-overlapping with the 4 exposed circles).
+    for (let i = olderItems.length - 1; i >= 0; i--) {
+      const item = olderItems[i];
+      const row = document.createElement("a");
+      row.className = "pm-local-mt-past-item";
+      row.href = buildMainUrl(route, entry.coin, item.start);
+
+      const badge = document.createElement("span");
+      badge.className = "pm-local-mt-circle";
+      badge.dataset.direction = item.dir;
+      badge.append(makeTriangleSvg(item.dir));
+
+      const etLabel = document.createElement("span");
+      etLabel.className = "pm-local-mt-past-et";
+      etLabel.textContent = `${formatEtSlotLabel(item.start + route.duration)} ET`;
+
+      const localLabel = document.createElement("span");
+      localLabel.className = "pm-local-mt-past-local";
+      localLabel.textContent = formatRangeOnly(item.start, route.duration);
+
+      row.append(badge, etLabel, localLabel);
+      entry.pastMenuEl.append(row);
+    }
+  }
+
   function renderCardHistory(entry, route) {
     if (!entry || !route) return;
 
-    // 1. Update recent 4 outcome circles from coin-switcher.js shared cache (zero extra API calls).
-    const recent = globalThis.pmLocalCoinSwitcher?.getRecentOutcomes?.(entry.coin, route.slot, route.duration, 4) || [];
-    const key = recent.map((x) => `${x.start}:${x.dir}`).join(",");
+    // 1. Fetch all confirmed outcomes strictly before current slot from coin-switcher.js cache (zero extra API calls).
+    // Exposed circles = latest 4; "过去" dropdown = strictly older ones (zero overlap!).
+    const allPast = globalThis.pmLocalCoinSwitcher?.getRecentOutcomes?.(entry.coin, route.slot, route.duration, 0) || [];
+    const recent = allPast.slice(-4);
+    const older = allPast.length > 4 ? allPast.slice(0, allPast.length - 4) : [];
+
+    const key = recent.map((x) => `${x.start}:${x.dir}`).join(",") + "|" + older.map((x) => `${x.start}:${x.dir}`).join(",");
     if (key !== entry.lastCirclesKey) {
       entry.lastCirclesKey = key;
+      entry.olderItems = older;
       entry.circlesEl.textContent = "";
       if (recent.length > 0) {
         entry.circlesEl.style.display = "";
+        entry.pastSepEl.style.display = "";
         for (const item of recent) {
           const a = document.createElement("a");
           a.className = "pm-local-mt-circle";
@@ -112,6 +189,10 @@
         }
       } else {
         entry.circlesEl.style.display = "none";
+        entry.pastSepEl.style.display = "none";
+      }
+      if (entry.pastOpen) {
+        renderPastMenu(entry, route, older);
       }
     }
 
@@ -289,9 +370,31 @@
     const historyGroup = document.createElement("div");
     historyGroup.className = "pm-local-mt-history";
 
+    const pastPill = document.createElement("div");
+    pastPill.className = "pm-local-mt-past-pill";
+
+    const pastBtn = document.createElement("button");
+    pastBtn.type = "button";
+    pastBtn.className = "pm-local-mt-past-btn";
+    pastBtn.setAttribute("aria-expanded", "false");
+    pastBtn.title = `查看 ${coin} 更早历史期次（不含右侧已展示的 4 期）`;
+    const pastLabel = document.createElement("span");
+    pastLabel.textContent = "过去";
+    pastBtn.append(pastLabel, makeChevronSvg());
+
+    const pastSepEl = document.createElement("span");
+    pastSepEl.className = "pm-local-mt-past-sep";
+    pastSepEl.style.display = "none";
+
     const circlesEl = document.createElement("div");
     circlesEl.className = "pm-local-mt-circles";
     circlesEl.style.display = "none";
+
+    const pastMenuEl = document.createElement("div");
+    pastMenuEl.className = "pm-local-mt-past-menu";
+    pastMenuEl.style.display = "none";
+
+    pastPill.append(pastBtn, pastSepEl, circlesEl, pastMenuEl);
 
     const slotEl = document.createElement("a");
     slotEl.className = "pm-local-mt-slot";
@@ -302,7 +405,7 @@
     const slotTextEl = document.createElement("span");
     slotEl.append(slotDotEl, slotTextEl);
 
-    historyGroup.append(circlesEl, slotEl);
+    historyGroup.append(pastPill, slotEl);
 
     const meta = document.createElement("div");
     meta.className = "pm-local-mt-meta";
@@ -343,6 +446,11 @@
       coin,
       card,
       coinLink,
+      pastBtn,
+      pastSepEl,
+      pastMenuEl,
+      pastOpen: false,
+      olderItems: [],
       circlesEl,
       slotEl,
       slotTextEl,
@@ -360,6 +468,22 @@
       navTimer: null,
       lastAutoSyncAt: 0,
     };
+
+    pastBtn.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const willOpen = !entry.pastOpen;
+      closeAllPastMenus(willOpen ? coin : null);
+      entry.pastOpen = willOpen;
+      pastBtn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+      if (willOpen) {
+        const latestRoute = parseRoute() || currentRoute || route;
+        renderPastMenu(entry, latestRoute, entry.olderItems);
+        pastMenuEl.style.display = "flex";
+      } else {
+        pastMenuEl.style.display = "none";
+      }
+    });
 
     renderCardHistory(entry, route);
 
@@ -731,12 +855,20 @@
 
     document.addEventListener("click", (event) => {
       if (!enabled) return;
-      const link = event.target instanceof Element ? event.target.closest('a[href*="/event/"]') : null;
+      const target = event.target instanceof Element ? event.target : null;
+      if (target && !target.closest(".pm-local-mt-past-pill")) {
+        closeAllPastMenus();
+      }
+      const link = target ? target.closest('a[href*="/event/"]') : null;
       if (!link) return;
       setTimeout(() => scheduleSync(true), 180);
       setTimeout(() => scheduleSync(true), 600);
       setTimeout(() => scheduleSync(true), 1300);
     }, true);
+
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") closeAllPastMenus();
+    });
 
     window.addEventListener("popstate", () => scheduleSync(true));
     window.addEventListener("resize", () => {

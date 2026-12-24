@@ -588,17 +588,18 @@ html.pm-local-multi-trade-wide aside:has(#trade-widget) > div.sticky {
 #pm-local-multi-trade .pm-local-mt-history {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
   flex: 1;
 }
 
-#pm-local-multi-trade .pm-local-mt-circles {
+#pm-local-multi-trade .pm-local-mt-past-pill {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   height: 24px;
-  padding: 0 7px;
+  padding: 0 7px 0 8px;
   box-sizing: border-box;
   border-radius: 9999px;
   background: var(--color-pk-elevated, rgba(128, 128, 128, 0.08));
@@ -606,12 +607,57 @@ html.pm-local-multi-trade-wide aside:has(#trade-widget) > div.sticky {
   flex-shrink: 0;
 }
 
+#pm-local-multi-trade .pm-local-mt-past-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-pk-content-primary, #1f2937);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+#pm-local-multi-trade .pm-local-mt-past-btn:hover {
+  opacity: 0.78;
+}
+
+#pm-local-multi-trade .pm-local-mt-past-btn svg {
+  width: 11px;
+  height: 11px;
+  display: block;
+  transition: transform 0.14s ease;
+}
+
+#pm-local-multi-trade .pm-local-mt-past-btn[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+#pm-local-multi-trade .pm-local-mt-past-sep {
+  width: 1px;
+  height: 12px;
+  background: var(--color-pk-border, rgba(128, 128, 128, 0.28));
+  flex-shrink: 0;
+}
+
+#pm-local-multi-trade .pm-local-mt-circles {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
 #pm-local-multi-trade .pm-local-mt-circle {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
   border-radius: 50%;
   color: #ffffff;
   text-decoration: none !important;
@@ -636,6 +682,64 @@ html.pm-local-multi-trade-wide aside:has(#trade-widget) > div.sticky {
   height: 8px;
   display: block;
   fill: currentColor;
+}
+
+#pm-local-multi-trade .pm-local-mt-past-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 60;
+  min-width: 196px;
+  max-height: 260px;
+  overflow-y: auto;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  background: var(--color-pk-surface, #ffffff);
+  border: 1px solid var(--color-pk-border, rgba(15, 23, 42, 0.14));
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.16);
+}
+
+html.dark #pm-local-multi-trade .pm-local-mt-past-menu {
+  background: var(--color-pk-elevated, #1d2028);
+  border-color: var(--color-pk-border, #34373f);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+}
+
+#pm-local-multi-trade .pm-local-mt-past-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  text-decoration: none !important;
+  color: var(--color-pk-content-primary, #1f2937);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+#pm-local-multi-trade .pm-local-mt-past-item:hover {
+  background: var(--color-button-secondary-bg-hover, rgba(128, 128, 128, 0.12));
+}
+
+#pm-local-multi-trade .pm-local-mt-past-et {
+  font-weight: 600;
+}
+
+#pm-local-multi-trade .pm-local-mt-past-local {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--color-pk-content-secondary, #6b7280);
+}
+
+#pm-local-multi-trade .pm-local-mt-past-empty {
+  padding: 8px 10px;
+  font-size: 12px;
+  color: var(--color-pk-content-secondary, #6b7280);
+  text-align: center;
 }
 
 #pm-local-multi-trade .pm-local-mt-slot {
