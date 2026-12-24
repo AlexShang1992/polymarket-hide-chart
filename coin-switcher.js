@@ -86,21 +86,27 @@
   }
 
   function summarize2h(coinMap, slot, duration) {
-    const summary = { up: 0, down: 0, known: 0, missing: 0 };
+    const summary = { up: 0, down: 0, alt: 0, known: 0, missing: 0 };
     let lastDir = null;
     let run = 0;
+    let altRun = 0;
     for (let start = slot - WINDOW_SECONDS; start < slot; start += duration) {
       const dir = coinMap?.get(start);
       if (dir !== "up" && dir !== "down") {
         summary.missing++;
         lastDir = null;
         run = 0;
+        altRun = 0;
         continue;
       }
       summary.known++;
       run = lastDir === dir ? run + 1 : 1;
+      altRun = lastDir && lastDir !== dir ? altRun + 1 : 1;
       lastDir = dir;
       summary[dir] = Math.max(summary[dir], run);
+      if (altRun >= 2) {
+        summary.alt = Math.max(summary.alt, altRun);
+      }
     }
     return summary;
   }
@@ -168,7 +174,9 @@
         upEl.className = "pm-local-up";
         const downEl = document.createElement("span");
         downEl.className = "pm-local-down";
-        streakEl.append(upEl, downEl);
+        const altEl = document.createElement("span");
+        altEl.className = "pm-local-alt";
+        streakEl.append(upEl, downEl, altEl);
 
         btn.append(nameEl, streakEl);
 
@@ -197,11 +205,19 @@
       const streakEl = btn.querySelector(".pm-local-coin-streak");
       const upEl = streakEl?.querySelector(".pm-local-up");
       const downEl = streakEl?.querySelector(".pm-local-down");
+      let altEl = streakEl?.querySelector(".pm-local-alt");
+      if (streakEl && !altEl) {
+        altEl = document.createElement("span");
+        altEl.className = "pm-local-alt";
+        streakEl.append(altEl);
+      }
       const prefix = summary.known > 0 && summary.missing > 0 ? "≥" : "";
       const upText = summary.known > 0 ? `↑${prefix}${summary.up}` : "↑—";
       const downText = summary.known > 0 ? `↓${prefix}${summary.down}` : "↓—";
+      const altText = summary.known > 0 ? `⇅${prefix}${summary.alt}` : "⇅—";
       if (upEl && upEl.textContent !== upText) upEl.textContent = upText;
       if (downEl && downEl.textContent !== downText) downEl.textContent = downText;
+      if (altEl && altEl.textContent !== altText) altEl.textContent = altText;
 
       const isLowLiq = LOW_LIQUIDITY_COINS.has(coin);
       let warnEl = btn.querySelector(".pm-local-coin-warn");
@@ -219,7 +235,7 @@
       }
 
       const baseTitle = summary.known > 0
-        ? `${coin}（${periodLabel}）最近2小时（已结束${expectedTotal}期，已知${summary.known}期，缺${summary.missing}期）：最长连续 UP ${prefix}${summary.up} 期 / DOWN ${prefix}${summary.down} 期（点击切换实时盘）`
+        ? `${coin}（${periodLabel}）最近2小时（已结束${expectedTotal}期，已知${summary.known}期，缺${summary.missing}期）：最长连续 UP ${prefix}${summary.up} 期 / DOWN ${prefix}${summary.down} 期 / 连续震荡 ${prefix}${summary.alt} 期（点击切换实时盘）`
         : `${coin}（${periodLabel}）最近2小时连续涨跌读取中…（点击切换实时盘）`;
       const title = isLowLiq
         ? `${baseTitle}\n⚠ 流动性较薄（不推荐）：盘口浅、点差较大，易滑点或 FAK 成交失败。`

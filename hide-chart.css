@@ -255,6 +255,10 @@ html.dark #pm-local-coin-switcher > .pm-local-coin-btn[data-active="true"] {
   color: var(--color-pk-red-500, #dc2626);
 }
 
+#pm-local-coin-switcher .pm-local-alt {
+  color: #7c3aed;
+}
+
 #pm-local-coin-switcher > .pm-local-coin-btn[data-active="true"] .pm-local-up {
   color: var(--color-pk-green-600, #16a34a);
 }
@@ -263,12 +267,24 @@ html.dark #pm-local-coin-switcher > .pm-local-coin-btn[data-active="true"] {
   color: var(--color-pk-red-500, #dc2626);
 }
 
+#pm-local-coin-switcher > .pm-local-coin-btn[data-active="true"] .pm-local-alt {
+  color: #7c3aed;
+}
+
+html.dark #pm-local-coin-switcher .pm-local-alt {
+  color: #a78bfa;
+}
+
 html.dark #pm-local-coin-switcher > .pm-local-coin-btn[data-active="true"] .pm-local-up {
   color: #4ade80;
 }
 
 html.dark #pm-local-coin-switcher > .pm-local-coin-btn[data-active="true"] .pm-local-down {
   color: #f87171;
+}
+
+html.dark #pm-local-coin-switcher > .pm-local-coin-btn[data-active="true"] .pm-local-alt {
+  color: #c4b5fd;
 }
 
 #pm-local-coin-switcher > .pm-local-coin-btn[data-low-liquidity="true"] {
