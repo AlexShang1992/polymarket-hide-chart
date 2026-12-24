@@ -6,7 +6,7 @@
   const STORAGE_KEY = "pmLocalMultiTrade";
   const CONTAINER_ID = "pm-local-multi-trade";
   const WIDE_CLASS = "pm-local-multi-trade-wide";
-  const ALL_COINS = ["BTC", "ETH", "SOL", "XRP"];
+  const ALL_COINS = ["BTC", "ETH", "SOL"];
   const EMBED_HASH = "#pm-local-widget-embed";
   const DEFAULT_HEIGHT = 356;
   const MIN_HEIGHT = 310;

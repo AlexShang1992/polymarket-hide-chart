@@ -3,7 +3,7 @@
 
   const BAR_ID = "pm-local-coin-switcher";
   const CACHE_PREFIX = "pm-local-coin-switcher-2h-v1";
-  const COINS = ["BTC", "ETH", "SOL", "XRP", "DOGE", "BNB"];
+  const COINS = ["BTC", "ETH", "SOL", "DOGE", "BNB"];
   const LOW_LIQUIDITY_COINS = new Set(["DOGE", "BNB"]);
   const WINDOW_SECONDS = 7200; // 2 hours
   const MAX_SLUGS_PER_REQ = 50;
