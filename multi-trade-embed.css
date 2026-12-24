@@ -98,6 +98,17 @@ html.pm-local-embed-mode #trade-widget div.flex.flex-col > span.truncate.text-pk
 html.pm-local-embed-mode #trade-widget div.flex.w-full.items-center.gap-3 > span[data-fade-root]:has(> img),
 html.pm-local-embed-mode #trade-widget div.flex.w-full.items-center.gap-3:has(span.truncate.text-pk-content-secondary):not(:has(button)),
 html.pm-local-embed-mode #trade-widget div:not(:has(button)):has(> div.flex.w-full.items-center.gap-3 > div.flex.flex-col > span.truncate.text-pk-content-secondary),
+html.pm-local-embed-mode #trade-widget div.flex.flex-col.gap-5:has(> div.grid.grid-cols-3) > div.flex.items-end.justify-between > div.flex.flex-col,
 html.pm-local-embed-mode #trade-widget div.mt-7:has(a[href*="/event/"][href*="-updown-"], a[href*="/perps"], [data-arrow-visibility] button) {
   display: none !important;
+}
+
+/* Keep the 1-Tap Edit button tucked neatly on the right with compact vertical spacing. */
+html.pm-local-embed-mode #trade-widget div.flex.flex-col.gap-5:has(> div.grid.grid-cols-3) {
+  gap: 8px !important;
+}
+
+html.pm-local-embed-mode #trade-widget div.flex.flex-col.gap-5:has(> div.grid.grid-cols-3) > div.flex.items-end.justify-between {
+  justify-content: flex-end !important;
+  margin-top: -8px !important;
 }

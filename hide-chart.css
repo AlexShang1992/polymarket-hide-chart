@@ -33,7 +33,9 @@ div.box-border:has(> div > div > #price-chart-container) {
 
 /* Hide only the navigation brand and the brand beside the countdown. */
 body:has(#price-chart-container) nav[aria-label="Main"] a[aria-label="Polymarket Logo"],
-#price-chart-container svg[aria-labelledby~="polymarket-logo-title"] {
+#price-chart-container svg[aria-labelledby~="polymarket-logo-title"],
+#price-chart-container svg[viewBox="0 0 911 168"],
+#price-chart-container svg[aria-labelledby]:has(> title) {
   display: none !important;
 }
 
@@ -62,6 +64,20 @@ div.flex.flex-col.items-center:has(> button:only-child > a[href$="/tos"]),
 
 /* Hide only the coin icon in the trade-card header, keeping Up/Down. */
 body:has(#price-chart-container) #trade-widget div.flex.w-full.items-center.gap-3 > span[data-fade-root]:has(> img) {
+  display: none !important;
+}
+
+/* Hide redundant "One-tap buy" heading and cash balance inside #trade-widget while keeping Edit accessible on the right. */
+#trade-widget div.flex.flex-col.gap-5:has(> div.grid.grid-cols-3) {
+  gap: 8px !important;
+}
+
+#trade-widget div.flex.flex-col.gap-5:has(> div.grid.grid-cols-3) > div.flex.items-end.justify-between {
+  justify-content: flex-end !important;
+  margin-top: -8px !important;
+}
+
+#trade-widget div.flex.flex-col.gap-5:has(> div.grid.grid-cols-3) > div.flex.items-end.justify-between > div.flex.flex-col {
   display: none !important;
 }
 
