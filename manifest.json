@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
   "name": "Polymarket · 隐藏原生曲线",
-  "version": "1.0.64",
+  "version": "1.0.70",
   "description": "隐藏 Polymarket 指定区域，支持各币种 5m/15m 涨跌统计与币安左侧分屏全屏趋势入口。",
   "minimum_chrome_version": "111",
-  "permissions": ["storage", "declarativeNetRequest"],
+  "permissions": ["storage", "declarativeNetRequest", "system.display"],
   "declarative_net_request": {
     "rule_resources": [
       {
@@ -34,8 +34,18 @@
         "https://www.polymarket.com/*"
       ],
       "css": ["hide-chart.css"],
-      "js": ["round-navigation.js", "coin-switcher.js", "trend-link.js", "streak-stats.js", "round-result.js", "position-badges.js"],
+      "js": ["round-navigation.js", "coin-switcher.js", "trend-link.js", "streak-stats.js", "round-result.js", "position-badges.js", "multi-trade.js"],
       "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://polymarket.com/*",
+        "https://www.polymarket.com/*"
+      ],
+      "css": ["multi-trade-embed.css"],
+      "js": ["multi-trade-embed.js"],
+      "run_at": "document_start",
+      "all_frames": true
     },
     {
       "matches": [
@@ -44,7 +54,8 @@
       ],
       "js": ["boost-load.js"],
       "run_at": "document_start",
-      "world": "MAIN"
+      "world": "MAIN",
+      "all_frames": true
     },
     {
       "matches": [
@@ -53,7 +64,8 @@
       ],
       "js": ["book-rest-sync.js"],
       "run_at": "document_idle",
-      "world": "MAIN"
+      "world": "MAIN",
+      "all_frames": true
     },
     {
       "matches": [

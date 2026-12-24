@@ -92,6 +92,71 @@ async function saveLastScreen(screen) {
   } catch { /* Optional screen cache. */ }
 }
 
+async function getBuiltInDisplayScreen() {
+  if (!chrome?.system?.display?.getInfo) return null;
+  try {
+    const displays = await chrome.system.display.getInfo();
+    if (!Array.isArray(displays) || displays.length === 0) return null;
+    const target = displays.find((d) => d?.isInternal) ||
+      displays.find((d) => d?.isPrimary) ||
+      displays[0];
+    const wa = target?.workArea || target?.bounds;
+    const fb = target?.bounds || wa;
+    if (!wa || !Number.isFinite(wa.width) || !Number.isFinite(wa.height)) return null;
+    const fLeft = Math.round(finite(fb.left, wa.left));
+    const fTop = Math.round(finite(fb.top, wa.top));
+    const fRight = fLeft + Math.round(finite(fb.width, wa.width));
+    const fBottom = fTop + Math.round(finite(fb.height, wa.height));
+    const hasLeftScreen = displays.some((d) => {
+      if (!d || d === target || !d.bounds) return false;
+      const dl = d.bounds.left;
+      const dt = d.bounds.top;
+      const dr = dl + d.bounds.width;
+      const db = dt + d.bounds.height;
+      return dr <= fLeft + 10 && db > fTop && dt < fBottom;
+    });
+    return {
+      availLeft: Math.round(finite(wa.left, 0)),
+      availTop: Math.round(finite(wa.top, 0)),
+      availWidth: Math.round(wa.width),
+      availHeight: Math.round(wa.height),
+      boundsLeft: fLeft,
+      boundsTop: fTop,
+      boundsRight: fRight,
+      boundsBottom: fBottom,
+      hasLeftScreen,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function resolveBuiltInScreen(fallbackScreen) {
+  const builtIn = await getBuiltInDisplayScreen();
+  if (builtIn) {
+    await saveLastScreen(builtIn);
+    return builtIn;
+  }
+  if (fallbackScreen && Number.isFinite(fallbackScreen.availWidth) && Number.isFinite(fallbackScreen.availHeight)) {
+    await saveLastScreen(fallbackScreen);
+    return fallbackScreen;
+  }
+  return await readLastScreen();
+}
+
+function isWindowOnScreen(win, screen) {
+  if (!win || !screen) return false;
+  if (!Number.isFinite(win.left) || !Number.isFinite(win.top) ||
+      !Number.isFinite(win.width) || !Number.isFinite(win.height)) return false;
+  const cx = win.left + win.width / 2;
+  const cy = win.top + win.height / 2;
+  const left = finite(screen.boundsLeft, finite(screen.availLeft, 0));
+  const top = finite(screen.boundsTop, finite(screen.availTop, 0));
+  const right = finite(screen.boundsRight, left + finite(screen.availWidth, 1440));
+  const bottom = finite(screen.boundsBottom, top + finite(screen.availHeight, 900));
+  return cx >= left && cx < right && cy >= top && cy < bottom;
+}
+
 async function alignMain(mainWindowId, mainBounds) {
   if (!Number.isInteger(mainWindowId)) return;
   try {
@@ -105,8 +170,7 @@ async function alignMain(mainWindowId, mainBounds) {
 async function openSplitTrend(screen, mainWindowId, pmTabId = null, keepFullWidth = false, symbol = "BTC") {
   const targetSymbol = normalizeSymbol(symbol);
   const targetUrl = trendUrlForSymbol(targetSymbol);
-  const effectiveScreen = (screen && Number.isFinite(screen.availWidth)) ? screen : await readLastScreen();
-  if (screen && Number.isFinite(screen.availWidth)) await saveLastScreen(screen);
+  const effectiveScreen = await resolveBuiltInScreen(screen);
   const layout = computeLayout(effectiveScreen);
   const saved = await readState();
   const trackedTabId = Number.isInteger(pmTabId) ? pmTabId : (Number.isInteger(saved?.pmTabId) ? saved.pmTabId : null);
@@ -200,24 +264,50 @@ async function resolveNormalWindowId(candidateId) {
   return focused?.id ?? null;
 }
 
+async function findBuiltInNormalWindowId(effectiveScreen, candidateWindowId = null) {
+  try {
+    const normalWindows = await chrome.windows.getAll({ windowTypes: ["normal"] });
+    const onBuiltIn = effectiveScreen
+      ? normalWindows.filter((win) => isWindowOnScreen(win, effectiveScreen))
+      : normalWindows;
+    const preferred = (Number.isInteger(candidateWindowId)
+      ? onBuiltIn.find((win) => win.id === candidateWindowId)
+      : null) || onBuiltIn.find((win) => win.focused) || onBuiltIn[0];
+    return preferred?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
 async function openWorkspace(screen, candidateWindowId, period = "5m") {
   const safePeriod = period === "15m" ? "15m" : "5m";
   const duration = safePeriod === "15m" ? 900 : 300;
   const slot = Math.floor(Date.now() / (duration * 1000)) * duration;
   const polymarketUrl = `https://polymarket.com/zh/event/btc-updown-${safePeriod}-${slot}`;
 
-  let mainWindowId = await resolveNormalWindowId(candidateWindowId);
+  const effectiveScreen = await resolveBuiltInScreen(screen);
+  const layout = computeLayout(effectiveScreen);
+  let mainWindowId = await findBuiltInNormalWindowId(effectiveScreen, candidateWindowId);
+
   let pmTabId = null;
   if (mainWindowId !== null) {
     const tab = await chrome.tabs.create({ windowId: mainWindowId, url: polymarketUrl, active: true });
     pmTabId = tab?.id ?? null;
   } else {
-    const created = await chrome.windows.create({ url: polymarketUrl, type: "normal" });
+    const created = await chrome.windows.create({
+      url: polymarketUrl,
+      type: "normal",
+      left: layout.main.left,
+      top: layout.main.top,
+      width: layout.main.width,
+      height: layout.main.height,
+      focused: true,
+    });
     mainWindowId = created?.id ?? null;
     pmTabId = created?.tabs?.[0]?.id ?? null;
   }
 
-  return await openSplitTrend(screen, mainWindowId, pmTabId);
+  return await openSplitTrend(effectiveScreen, mainWindowId, pmTabId);
 }
 
 async function isPolymarketTab(tabId) {
@@ -381,7 +471,7 @@ function parseTriggerUrl(rawUrl) {
   if (!match) return null;
   const action = url.searchParams.get("pm_action") ||
     (url.hash === "#pm-local-workspace" ? "workspace" : url.hash === "#pm-local-close" ? "close" : null);
-  if (action !== "workspace" && action !== "close") return null;
+  if (action !== "workspace" && action !== "close" && action !== "reload") return null;
 
   const num = (key) => {
     const val = url.searchParams.get(key);
@@ -418,13 +508,50 @@ async function handleExternalTrigger(tabId, rawUrl, windowId) {
   }
 
   try {
+    if (trigger.action === "reload") {
+      try { await chrome.tabs.remove(tabId); } catch { /* Ignore. */ }
+      chrome.runtime.reload();
+      return;
+    }
     if (trigger.action === "close") {
       await closeWorkspace(windowId, tabId);
       return;
     }
+    const effectiveScreen = await resolveBuiltInScreen(trigger.screen);
+    const layout = computeLayout(effectiveScreen);
     await chrome.tabs.update(tabId, { url: trigger.liveUrl });
-    const mainWindowId = await resolveNormalWindowId(windowId);
-    await openSplitTrend(trigger.screen, mainWindowId, tabId, trigger.keepFullWidth, trigger.symbol);
+
+    let mainWindowId = null;
+    if (Number.isInteger(windowId)) {
+      try {
+        const win = await chrome.windows.get(windowId);
+        if (win?.type === "normal" && (!effectiveScreen || isWindowOnScreen(win, effectiveScreen))) {
+          mainWindowId = win.id;
+        }
+      } catch { /* Look up or create a built-in display window below. */ }
+    }
+
+    if (mainWindowId === null) {
+      const builtInWinId = await findBuiltInNormalWindowId(effectiveScreen);
+      if (builtInWinId !== null) {
+        await chrome.tabs.move(tabId, { windowId: builtInWinId, index: -1 });
+        await chrome.tabs.update(tabId, { active: true });
+        mainWindowId = builtInWinId;
+      } else {
+        const created = await chrome.windows.create({
+          tabId,
+          type: "normal",
+          left: layout.main.left,
+          top: layout.main.top,
+          width: layout.main.width,
+          height: layout.main.height,
+          focused: true,
+        });
+        mainWindowId = created?.id ?? null;
+      }
+    }
+
+    await openSplitTrend(effectiveScreen, mainWindowId, tabId, trigger.keepFullWidth, trigger.symbol);
   } catch { /* Ignore if tab was closed before completion. */ }
 }
 

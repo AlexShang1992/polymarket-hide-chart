@@ -1,6 +1,12 @@
 (() => {
   "use strict";
 
+  const isEmbedFrame = window.top !== window && (
+    document.documentElement?.classList?.contains("pm-local-embed-mode") ||
+    window.location.hash.includes("pm-local-widget-embed")
+  );
+  if (window.top !== window && !isEmbedFrame) return;
+
   // Polymarket's post-Nex CLOB WebSocket accumulates multi-second FIFO lag on high-frequency
   // BTC 5m/15m markets while REST /books stays ~100ms real-time.
   // When enabled on an active visible 5m/15m round, mute the lagging WS asset subscription
@@ -45,9 +51,10 @@
 
   function extractMarketAsset(params, expectedSlug) {
     if (!params || !Array.isArray(params.markets) || params.markets.length === 0) return null;
-    const market = (expectedSlug
+    const matched = expectedSlug
       ? params.markets.find((m) => String(m?.slug || "").toLowerCase() === expectedSlug)
-      : null) || params.markets[0];
+      : null;
+    const market = matched || (isEmbedFrame ? null : params.markets[0]);
     const tokenId = Array.isArray(market?.clobTokenIds) ? market.clobTokenIds[0] : "";
     if (!tokenId) return null;
     const tick = Number(market?.orderPriceMinTickSize);

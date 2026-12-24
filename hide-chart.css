@@ -470,3 +470,153 @@ button[data-pm-has-future-pos]::after {
   background: var(--color-pk-elevated, rgba(128, 128, 128, 0.1));
   border: 1px solid var(--color-pk-border, rgba(128, 128, 128, 0.22));
 }
+
+/* When wide 3-column multi-trade row spans below #trade-widget, disable sticky on the right column
+ * so the top-right main card stays beside the chart/streak table and never floats over the 3rd card. */
+html.pm-local-multi-trade-wide #trade-widget,
+html.pm-local-multi-trade-wide div.sticky:has(#trade-widget),
+html.pm-local-multi-trade-wide aside.sticky:has(#trade-widget),
+html.pm-local-multi-trade-wide aside:has(#trade-widget) > div.sticky {
+  position: static !important;
+}
+
+#pm-local-multi-trade {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px;
+  width: 100%;
+  margin: 16px 0 20px;
+  box-sizing: border-box;
+  position: relative;
+  z-index: 2;
+}
+
+#pm-local-multi-trade[data-layout="wide-3"] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 680px) {
+  #pm-local-multi-trade {
+    grid-template-columns: 1fr;
+  }
+}
+
+#pm-local-multi-trade .pm-local-mt-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-radius: 14px;
+  background: var(--color-pk-surface, transparent);
+  box-sizing: border-box;
+}
+
+#pm-local-multi-trade .pm-local-mt-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+#pm-local-multi-trade .pm-local-mt-coin {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-decoration: none !important;
+  background: var(--color-pk-elevated, rgba(128, 128, 128, 0.12));
+  color: var(--color-pk-content-primary, #1f2937);
+  border: 1px solid var(--color-pk-border, rgba(128, 128, 128, 0.22));
+}
+
+#pm-local-multi-trade .pm-local-mt-card[data-current="true"] .pm-local-mt-coin {
+  background: var(--color-pk-content-primary, #111827);
+  color: var(--color-pk-surface, #ffffff);
+  border-color: transparent;
+}
+
+#pm-local-multi-trade .pm-local-mt-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+#pm-local-multi-trade .pm-local-mt-price {
+  color: var(--color-pk-content-primary, #1f2937);
+}
+
+#pm-local-multi-trade .pm-local-mt-delta {
+  font-weight: 700;
+}
+
+#pm-local-multi-trade .pm-local-mt-delta[data-dir="up"] {
+  color: var(--color-pk-green-600, #16a34a);
+}
+
+#pm-local-multi-trade .pm-local-mt-delta[data-dir="down"] {
+  color: var(--color-pk-red-500, #dc2626);
+}
+
+#pm-local-multi-trade .pm-local-mt-reload {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--color-pk-border, rgba(128, 128, 128, 0.22));
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-pk-content-secondary, #6b7280);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+#pm-local-multi-trade .pm-local-mt-reload:hover {
+  background: var(--color-button-secondary-bg-hover, rgba(128, 128, 128, 0.16));
+  color: var(--color-pk-content-primary, #111827);
+}
+
+#pm-local-multi-trade .pm-local-mt-frame-wrap {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 14px;
+  transition: height 0.15s ease;
+}
+
+#pm-local-multi-trade .pm-local-mt-iframe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1024px;
+  height: 760px;
+  border: 0;
+  display: block;
+  background: transparent;
+}
+
+#pm-local-multi-trade .pm-local-mt-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-pk-content-secondary, #6b7280);
+  background: var(--color-pk-elevated, rgba(128, 128, 128, 0.06));
+  border: 1px dashed var(--color-pk-border, rgba(128, 128, 128, 0.25));
+  border-radius: 14px;
+  pointer-events: none;
+}

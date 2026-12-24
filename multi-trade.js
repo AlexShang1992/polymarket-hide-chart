@@ -1,0 +1,610 @@
+(() => {
+  "use strict";
+
+  if (window.top !== window) return;
+
+  const STORAGE_KEY = "pmLocalMultiTrade";
+  const CONTAINER_ID = "pm-local-multi-trade";
+  const WIDE_CLASS = "pm-local-multi-trade-wide";
+  const ALL_COINS = ["BTC", "ETH", "SOL", "XRP"];
+  const EMBED_HASH = "#pm-local-widget-embed";
+  const DEFAULT_HEIGHT = 356;
+  const MIN_HEIGHT = 310;
+  const MAX_HEIGHT = 640;
+
+  let enabled = false;
+  let currentRoute = null;
+  let lastSyncedKey = "";
+  let containerEl = null;
+  let cards = new Map(); // coin -> { card, coinLink, priceEl, deltaEl, wrap, iframe, loadingEl, ro, lastWidth, lastHeight, reportedSlot, expectedSlot, navTimer, lastAutoSyncAt }
+  let syncTimer = null;
+  let unmountGraceTimer = null;
+  let pendingMount = false;
+  let mainTwRo = null;
+  let observedMainTw = null;
+
+  function parseRoute(pathname = window.location.pathname) {
+    const match = pathname.match(/^(\/[a-z]{2}(?:-[a-z]{2})?)?\/event\/([a-z0-9]+)-updown-(5m|15m)-(\d+)\/?$/i);
+    if (!match) return null;
+    const period = match[3].toLowerCase();
+    return {
+      langPrefix: match[1] || "",
+      symbol: match[2].toUpperCase(),
+      period,
+      slot: Number(match[4]),
+      duration: period === "5m" ? 300 : 900,
+    };
+  }
+
+  function buildEmbedUrl(route, coin) {
+    const lower = coin.toLowerCase();
+    return `${window.location.origin}${route.langPrefix}/event/${lower}-updown-${route.period}-${route.slot}${EMBED_HASH}`;
+  }
+
+  function buildMainUrl(route, coin) {
+    const lower = coin.toLowerCase();
+    return `${route.langPrefix}/event/${lower}-updown-${route.period}-${route.slot}`;
+  }
+
+  function findAnchorBar() {
+    const chart = Array.from(document.querySelectorAll("#price-chart-container"))
+      .find((el) => el.getClientRects().length > 0);
+    const bar = chart?.parentElement?.parentElement;
+    return bar?.matches("div.relative.flex.flex-col") ? bar : null;
+  }
+
+  function postWidthToCard(entry, force = false) {
+    if (!entry?.wrap || !entry?.iframe?.contentWindow) return;
+    const rect = entry.wrap.getBoundingClientRect();
+    const width = Math.round(rect.width);
+    if (width < 200) return;
+    if (!force && width === entry.lastWidth) return;
+    entry.lastWidth = width;
+    try {
+      entry.iframe.contentWindow.postMessage(
+        { type: "pm-local-embed-width", width },
+        window.location.origin,
+      );
+    } catch { /* Frame may still be loading. */ }
+  }
+
+  function targetCoinsForRoute(route) {
+    if (!route) return [];
+    return ALL_COINS.filter((coin) => coin !== route.symbol);
+  }
+
+  function destroyCard(coin) {
+    const entry = cards.get(coin);
+    if (!entry) return;
+    if (entry.navTimer) {
+      clearTimeout(entry.navTimer);
+      entry.navTimer = null;
+    }
+    try { entry.ro?.disconnect(); } catch { /* Ignore. */ }
+    try {
+      if (entry.iframe) {
+        entry.iframe.src = "about:blank";
+        entry.iframe.remove();
+      }
+    } catch { /* Ignore. */ }
+    try { entry.card?.remove(); } catch { /* Ignore. */ }
+    cards.delete(coin);
+  }
+
+  function clearUnmountGrace() {
+    if (unmountGraceTimer !== null) {
+      clearTimeout(unmountGraceTimer);
+      unmountGraceTimer = null;
+    }
+  }
+
+  function clearWideLayout() {
+    document.documentElement?.classList?.remove(WIDE_CLASS);
+    if (mainTwRo) {
+      try { mainTwRo.disconnect(); } catch { /* Ignore. */ }
+      mainTwRo = null;
+    }
+    observedMainTw = null;
+  }
+
+  function updateWideLayout(bar) {
+    if (!containerEl || !containerEl.isConnected || !bar) {
+      clearWideLayout();
+      return;
+    }
+    const tw = document.getElementById("trade-widget");
+    const twRect = tw && tw.getClientRects().length > 0 ? tw.getBoundingClientRect() : null;
+    const barRect = bar.getBoundingClientRect();
+
+    // Desktop 2-column layout: #trade-widget sits to the right of bar.
+    if (twRect && twRect.left > barRect.right - 20) {
+      const spanWidth = Math.round(twRect.right - barRect.left);
+      if (spanWidth >= 920) {
+        document.documentElement?.classList?.add(WIDE_CLASS);
+        containerEl.dataset.layout = "wide-3";
+        containerEl.style.width = `${spanWidth}px`;
+
+        // Since html.pm-local-multi-trade-wide disables sticky on #trade-widget,
+        // both barRect and twRect scroll identically, so twRect.bottom - barRect.bottom is scroll-invariant!
+        const naturalGap = 16;
+        const neededTop = Math.max(naturalGap, Math.ceil(twRect.bottom - barRect.bottom + 14));
+        containerEl.style.marginTop = `${neededTop}px`;
+
+        if (tw !== observedMainTw && typeof ResizeObserver === "function") {
+          if (mainTwRo) {
+            try { mainTwRo.disconnect(); } catch { /* Ignore. */ }
+          }
+          observedMainTw = tw;
+          mainTwRo = new ResizeObserver(() => {
+            const latestBar = findAnchorBar();
+            if (latestBar) updateWideLayout(latestBar);
+          });
+          mainTwRo.observe(tw);
+        }
+
+        for (const entry of cards.values()) {
+          postWidthToCard(entry, false);
+        }
+        return;
+      }
+    }
+
+    // Narrow / single-column fallback: stay inside left column width (2 cols or 1 col).
+    clearWideLayout();
+    delete containerEl.dataset.layout;
+    containerEl.style.width = "";
+    containerEl.style.marginTop = "";
+    for (const entry of cards.values()) {
+      postWidthToCard(entry, false);
+    }
+  }
+
+  function unmount() {
+    clearUnmountGrace();
+    clearWideLayout();
+    for (const coin of Array.from(cards.keys())) {
+      destroyCard(coin);
+    }
+    if (containerEl) {
+      containerEl.remove();
+      containerEl = null;
+    }
+    const stray = document.getElementById(CONTAINER_ID);
+    if (stray) stray.remove();
+    lastSyncedKey = "";
+  }
+
+  function createCard(route, coin) {
+    const card = document.createElement("div");
+    card.className = "pm-local-mt-card";
+    card.dataset.coin = coin;
+    if (route.symbol === coin) card.dataset.current = "true";
+
+    const header = document.createElement("div");
+    header.className = "pm-local-mt-header";
+
+    const coinLink = document.createElement("a");
+    coinLink.className = "pm-local-mt-coin";
+    coinLink.textContent = coin;
+    coinLink.href = buildMainUrl(route, coin);
+    coinLink.title = `切换到 ${coin} 主页面`;
+
+    const meta = document.createElement("div");
+    meta.className = "pm-local-mt-meta";
+
+    const priceEl = document.createElement("span");
+    priceEl.className = "pm-local-mt-price";
+
+    const deltaEl = document.createElement("span");
+    deltaEl.className = "pm-local-mt-delta";
+
+    const reloadBtn = document.createElement("button");
+    reloadBtn.type = "button";
+    reloadBtn.className = "pm-local-mt-reload";
+    reloadBtn.textContent = "↻";
+    reloadBtn.title = `刷新 ${coin} 交易面板`;
+
+    meta.append(priceEl, deltaEl, reloadBtn);
+    header.append(coinLink, meta);
+
+    const wrap = document.createElement("div");
+    wrap.className = "pm-local-mt-frame-wrap";
+    wrap.style.height = `${DEFAULT_HEIGHT}px`;
+
+    const loadingEl = document.createElement("div");
+    loadingEl.className = "pm-local-mt-loading";
+    loadingEl.textContent = `${coin} 加载中...`;
+
+    const iframe = document.createElement("iframe");
+    iframe.className = "pm-local-mt-iframe";
+    iframe.loading = "eager";
+    iframe.setAttribute("scrolling", "no");
+    iframe.src = buildEmbedUrl(route, coin);
+
+    wrap.append(iframe, loadingEl);
+    card.append(header, wrap);
+
+    const entry = {
+      coin,
+      card,
+      coinLink,
+      priceEl,
+      deltaEl,
+      wrap,
+      iframe,
+      loadingEl,
+      ro: null,
+      lastWidth: 0,
+      lastHeight: DEFAULT_HEIGHT,
+      reportedSlot: 0,
+      expectedSlot: route.slot,
+      navTimer: null,
+      lastAutoSyncAt: 0,
+    };
+
+    reloadBtn.addEventListener("click", () => {
+      const latest = parseRoute() || route;
+      entry.expectedSlot = latest.slot;
+      entry.reportedSlot = 0;
+      entry.loadingEl.style.display = "";
+      entry.lastWidth = 0;
+      iframe.src = buildEmbedUrl(latest, coin);
+    });
+
+    iframe.addEventListener("load", () => {
+      postWidthToCard(entry, true);
+      setTimeout(() => postWidthToCard(entry, true), 400);
+      setTimeout(() => {
+        if (entry.loadingEl) entry.loadingEl.style.display = "none";
+      }, 3500);
+    });
+
+    if (typeof ResizeObserver === "function") {
+      entry.ro = new ResizeObserver(() => postWidthToCard(entry, false));
+      entry.ro.observe(wrap);
+    }
+
+    cards.set(coin, entry);
+    return card;
+  }
+
+  function navigateCardToRoute(entry, route, forceHardReload = false) {
+    if (!entry || !route) return;
+    const targetUrl = buildEmbedUrl(route, entry.coin);
+    const slug = `${entry.coin.toLowerCase()}-updown-${route.period}-${route.slot}`;
+    entry.expectedSlot = route.slot;
+    entry.lastAutoSyncAt = Date.now();
+    if (entry.navTimer) {
+      clearTimeout(entry.navTimer);
+      entry.navTimer = null;
+    }
+
+    if (forceHardReload) {
+      entry.reportedSlot = 0;
+      entry.lastWidth = 0;
+      if (entry.loadingEl) entry.loadingEl.style.display = "";
+      if (entry.iframe && entry.iframe.src !== targetUrl) {
+        entry.iframe.src = targetUrl;
+      }
+      return;
+    }
+
+    let posted = false;
+    try {
+      if (entry.iframe?.contentWindow) {
+        entry.iframe.contentWindow.postMessage(
+          { type: "pm-local-embed-navigate", slug, url: targetUrl },
+          window.location.origin,
+        );
+        posted = true;
+      }
+    } catch {
+      posted = false;
+    }
+
+    if (!posted && entry.iframe) {
+      entry.reportedSlot = 0;
+      entry.lastWidth = 0;
+      if (entry.loadingEl) entry.loadingEl.style.display = "";
+      entry.iframe.src = targetUrl;
+      return;
+    }
+
+    // Fallback: if SPA navigation didn't confirm the new slot within 1.8s, hard-load the new round URL.
+    entry.navTimer = setTimeout(() => {
+      entry.navTimer = null;
+      const latest = parseRoute();
+      if (!enabled || !latest || entry.expectedSlot !== latest.slot) return;
+      if (entry.reportedSlot !== latest.slot && entry.iframe) {
+        const latestUrl = buildEmbedUrl(latest, entry.coin);
+        entry.lastWidth = 0;
+        if (entry.loadingEl) entry.loadingEl.style.display = "";
+        entry.iframe.src = latestUrl;
+      }
+    }, 1800);
+  }
+
+  function syncCardsToRoute(route, wasReattached = false) {
+    const syncKey = `${route.langPrefix}:${route.period}:${route.slot}`;
+    const slotChanged = lastSyncedKey !== "" && lastSyncedKey !== syncKey;
+    lastSyncedKey = syncKey;
+
+    const wantedCoins = targetCoinsForRoute(route);
+    const wantedSet = new Set(wantedCoins);
+
+    // 1. Remove any card that is now the main page's coin (avoid duplicate).
+    for (const coin of Array.from(cards.keys())) {
+      if (!wantedSet.has(coin)) {
+        destroyCard(coin);
+      }
+    }
+
+    // 2. Insert missing cards in canonical order without moving surviving iframes.
+    if (containerEl) {
+      for (let i = 0; i < wantedCoins.length; i++) {
+        const coin = wantedCoins[i];
+        if (cards.has(coin)) continue;
+        const cardEl = createCard(route, coin);
+        let anchor = null;
+        for (let j = i + 1; j < wantedCoins.length; j++) {
+          const nextEntry = cards.get(wantedCoins[j]);
+          if (nextEntry?.card?.parentElement === containerEl) {
+            anchor = nextEntry.card;
+            break;
+          }
+        }
+        if (anchor) {
+          containerEl.insertBefore(cardEl, anchor);
+        } else {
+          containerEl.append(cardEl);
+        }
+        postWidthToCard(cards.get(coin), true);
+      }
+    }
+
+    for (const coin of wantedCoins) {
+      const entry = cards.get(coin);
+      if (!entry) continue;
+      entry.coinLink.href = buildMainUrl(route, coin);
+
+      if (wasReattached) {
+        // Re-inserting an iframe into the DOM reloads it from its src attribute:
+        // make sure src points to the NEW round so it never reloads an expired round.
+        navigateCardToRoute(entry, route, true);
+      } else if (slotChanged || entry.expectedSlot !== route.slot) {
+        navigateCardToRoute(entry, route, false);
+      }
+    }
+  }
+
+  function syncMount() {
+    pendingMount = false;
+    const route = parseRoute();
+    currentRoute = route;
+
+    if (!enabled) {
+      unmount();
+      return;
+    }
+
+    if (!route) {
+      // Allow brief SPA redirect URLs (e.g. /event/btc-updown-5m -> /event/btc-updown-5m-<slot>) without tearing down.
+      if (unmountGraceTimer === null && (containerEl || cards.size > 0)) {
+        unmountGraceTimer = setTimeout(() => {
+          unmountGraceTimer = null;
+          if (!enabled || !parseRoute()) unmount();
+        }, 700);
+      }
+      return;
+    }
+    clearUnmountGrace();
+
+    const bar = findAnchorBar();
+    if (!bar || !bar.parentElement) return;
+
+    const wasConnected = Boolean(containerEl && containerEl.isConnected);
+    let wasReattached = false;
+
+    if (!containerEl || !wasConnected) {
+      const existing = document.getElementById(CONTAINER_ID);
+      if (existing && existing !== containerEl) existing.remove();
+
+      if (!containerEl) {
+        containerEl = document.createElement("section");
+        containerEl.id = CONTAINER_ID;
+        containerEl.setAttribute("aria-label", "多币同屏交易面板");
+      } else {
+        // Update stale iframe srcs BEFORE re-attaching containerEl so Chrome loads the new round directly.
+        wasReattached = true;
+        for (const entry of cards.values()) {
+          const targetUrl = buildEmbedUrl(route, entry.coin);
+          if (entry.iframe && entry.iframe.src !== targetUrl) {
+            entry.iframe.src = targetUrl;
+          }
+          entry.expectedSlot = route.slot;
+          entry.reportedSlot = 0;
+          entry.lastWidth = 0;
+          if (entry.loadingEl) entry.loadingEl.style.display = "";
+        }
+      }
+      bar.insertAdjacentElement("afterend", containerEl);
+    } else if (containerEl.previousElementSibling !== bar) {
+      wasReattached = true;
+      for (const entry of cards.values()) {
+        const targetUrl = buildEmbedUrl(route, entry.coin);
+        if (entry.iframe && entry.iframe.src !== targetUrl) {
+          entry.iframe.src = targetUrl;
+        }
+        entry.expectedSlot = route.slot;
+        entry.reportedSlot = 0;
+        entry.lastWidth = 0;
+        if (entry.loadingEl) entry.loadingEl.style.display = "";
+      }
+      bar.insertAdjacentElement("afterend", containerEl);
+    }
+
+    syncCardsToRoute(route, wasReattached);
+    updateWideLayout(bar);
+    for (const entry of cards.values()) {
+      postWidthToCard(entry, false);
+    }
+  }
+
+  function scheduleSync(immediate = false) {
+    if (immediate) {
+      if (syncTimer !== null) {
+        clearTimeout(syncTimer);
+        syncTimer = null;
+      }
+      if (pendingMount) return;
+      pendingMount = true;
+      requestAnimationFrame(syncMount);
+      return;
+    }
+    if (pendingMount || syncTimer !== null) return;
+    syncTimer = setTimeout(() => {
+      syncTimer = null;
+      if (pendingMount) return;
+      pendingMount = true;
+      requestAnimationFrame(syncMount);
+    }, 250);
+  }
+
+  window.addEventListener("message", (event) => {
+    if (event.origin !== window.location.origin) return;
+    const data = event.data;
+    if (!data || typeof data !== "object") return;
+
+    if (data.type === "pm-local-embed-ready") {
+      const entry = cards.get(String(data.coin || "").toUpperCase());
+      if (entry && entry.iframe?.contentWindow === event.source) {
+        if (Number.isFinite(data.slot)) entry.reportedSlot = data.slot;
+        postWidthToCard(entry, true);
+        const route = parseRoute() || currentRoute;
+        if (route && Number.isFinite(data.slot) && (data.slot !== route.slot || data.period !== route.period)) {
+          navigateCardToRoute(entry, route, false);
+        }
+      }
+      return;
+    }
+
+    if (data.type === "pm-local-embed-metrics") {
+      const entry = cards.get(String(data.coin || "").toUpperCase());
+      if (!entry || entry.iframe?.contentWindow !== event.source) return;
+
+      if (Number.isFinite(data.slot)) {
+        entry.reportedSlot = data.slot;
+        if (entry.navTimer && data.slot === entry.expectedSlot) {
+          clearTimeout(entry.navTimer);
+          entry.navTimer = null;
+        }
+        const route = parseRoute() || currentRoute;
+        if (route && (data.slot !== route.slot || data.period !== route.period)) {
+          if (Date.now() - entry.lastAutoSyncAt > 2000) {
+            navigateCardToRoute(entry, route, false);
+          }
+        }
+      }
+
+      if (data.ready && entry.loadingEl) {
+        entry.loadingEl.style.display = "none";
+      }
+      if (Number.isFinite(data.height) && data.height > 100) {
+        const nextH = Math.max(MIN_HEIGHT, Math.min(MAX_HEIGHT, Math.ceil(data.height) + 12));
+        if (Math.abs(nextH - entry.lastHeight) >= 2) {
+          entry.lastHeight = nextH;
+          entry.wrap.style.height = `${nextH}px`;
+          entry.iframe.style.height = `${Math.max(nextH + 40, 760)}px`;
+        }
+      }
+      if (typeof data.priceText === "string" && entry.priceEl.textContent !== data.priceText) {
+        entry.priceEl.textContent = data.priceText;
+      }
+      if (typeof data.deltaText === "string") {
+        if (entry.deltaEl.textContent !== data.deltaText) {
+          entry.deltaEl.textContent = data.deltaText;
+        }
+        if (data.deltaDir === "up" || data.deltaDir === "down") {
+          entry.deltaEl.dataset.dir = data.deltaDir;
+        } else {
+          delete entry.deltaEl.dataset.dir;
+        }
+      }
+    }
+  });
+
+  function applyEnabled(value) {
+    const next = value === true;
+    if (next === enabled) {
+      if (enabled) scheduleSync(true);
+      return;
+    }
+    enabled = next;
+    if (!enabled) {
+      unmount();
+    } else {
+      scheduleSync(true);
+    }
+  }
+
+  function start() {
+    if (chrome?.storage?.local) {
+      chrome.storage.local.get(STORAGE_KEY, (stored) => {
+        applyEnabled(stored?.[STORAGE_KEY]);
+      });
+      chrome.storage.onChanged?.addListener((changes, area) => {
+        if (area === "local" && STORAGE_KEY in changes) {
+          applyEnabled(changes[STORAGE_KEY].newValue);
+        }
+      });
+    }
+
+    let lastHref = window.location.href;
+    const checkRouteChange = () => {
+      if (!enabled) return;
+      if (window.location.href !== lastHref) {
+        lastHref = window.location.href;
+        scheduleSync(true);
+        return;
+      }
+      if (!containerEl || !containerEl.isConnected) {
+        scheduleSync(false);
+      }
+    };
+
+    if (typeof MutationObserver === "function") {
+      new MutationObserver((changes) => {
+        if (!enabled) return;
+        const relevant = changes.some((change) => {
+          if (change.addedNodes.length === 0 && change.removedNodes.length === 0) return false;
+          const el = change.target instanceof Element ? change.target : change.target.parentElement;
+          if (!el) return true;
+          if (el.closest("#trade-widget, #pm-local-streak-stats, #pm-local-trend-toolbar, #pm-local-coin-switcher, #pm-local-recent-circles, #pm-local-future-pos-strip, #pm-local-multi-trade, .pm-local-pos-badge, .pm-local-menu-pos-badge, .pm-local-coin-pos-dot")) {
+            return false;
+          }
+          return true;
+        });
+        if (relevant && (!containerEl || !containerEl.isConnected)) {
+          scheduleSync(true);
+        }
+      }).observe(document.documentElement, { childList: true, subtree: true });
+    }
+
+    window.addEventListener("popstate", () => scheduleSync(true));
+    window.addEventListener("resize", () => {
+      if (!enabled) return;
+      const bar = findAnchorBar();
+      if (bar) updateWideLayout(bar);
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && enabled) scheduleSync(true);
+    });
+    setInterval(checkRouteChange, 700);
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", start, { once: true });
+  } else {
+    start();
+  }
+})();

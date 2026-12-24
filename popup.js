@@ -6,8 +6,10 @@
   const toolButton = document.getElementById("open-tool");
   const restSyncToggle = document.getElementById("rest-sync-toggle");
   const binanceMirrorToggle = document.getElementById("binance-mirror-toggle");
+  const multiTradeToggle = document.getElementById("multi-trade-toggle");
   const restSyncKey = "pmLocalBookRestSync";
   const binanceMirrorKey = "pmLocalBinanceMirror";
+  const multiTradeKey = "pmLocalMultiTrade";
   const toolUrl = "http://206.187.205.84:8765/";
 
   if (restSyncToggle && chrome?.storage?.local) {
@@ -25,6 +27,15 @@
     });
     binanceMirrorToggle.addEventListener("change", () => {
       chrome.storage.local.set({ [binanceMirrorKey]: binanceMirrorToggle.checked });
+    });
+  }
+
+  if (multiTradeToggle && chrome?.storage?.local) {
+    chrome.storage.local.get(multiTradeKey, (stored) => {
+      multiTradeToggle.checked = stored?.[multiTradeKey] === true;
+    });
+    multiTradeToggle.addEventListener("change", () => {
+      chrome.storage.local.set({ [multiTradeKey]: multiTradeToggle.checked });
     });
   }
 

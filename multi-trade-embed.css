@@ -1,0 +1,95 @@
+/* Active ONLY inside our same-origin embedded multi-coin trade iframes. */
+html.pm-local-embed-mode,
+html.pm-local-embed-mode body {
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  background: transparent !important;
+}
+
+/* Hide everything visually without display:none on React/Fresnel ancestors. */
+html.pm-local-embed-mode body * {
+  visibility: hidden !important;
+}
+
+/* Ensure no ancestor transform/contain traps position:fixed on #trade-widget. */
+html.pm-local-embed-mode *:has(#trade-widget) {
+  transform: none !important;
+  filter: none !important;
+  perspective: none !important;
+  contain: none !important;
+  will-change: auto !important;
+  overflow: visible !important;
+}
+
+/* Show #trade-widget and ALL descendants (including Cash out bar, shares, PnL, Sell tab). */
+html.pm-local-embed-mode #trade-widget,
+html.pm-local-embed-mode #trade-widget * {
+  visibility: visible !important;
+}
+
+/* Keep dropdown menus, popovers, dialogs (1-Tap menu / Edit modal), and toasts visible. */
+html.pm-local-embed-mode [role="menu"],
+html.pm-local-embed-mode [role="menu"] *,
+html.pm-local-embed-mode [role="listbox"],
+html.pm-local-embed-mode [role="listbox"] *,
+html.pm-local-embed-mode [role="dialog"],
+html.pm-local-embed-mode [role="dialog"] *,
+html.pm-local-embed-mode [data-floating-ui-portal],
+html.pm-local-embed-mode [data-floating-ui-portal] *,
+html.pm-local-embed-mode [data-radix-popper-content-wrapper],
+html.pm-local-embed-mode [data-radix-popper-content-wrapper] *,
+html.pm-local-embed-mode [data-base-ui-portal],
+html.pm-local-embed-mode [data-base-ui-portal] *,
+html.pm-local-embed-mode [data-sonner-toaster],
+html.pm-local-embed-mode [data-sonner-toaster] * {
+  visibility: visible !important;
+}
+
+/* Pin #trade-widget cleanly to top-left at the exact card width supplied by parent. */
+html.pm-local-embed-mode #trade-widget {
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  width: var(--pm-embed-w, 356px) !important;
+  max-width: var(--pm-embed-w, 356px) !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  z-index: 2147483000 !important;
+  box-sizing: border-box !important;
+}
+
+/* Keep dialogs & toast notices inside the visible card bounds so wallet cancel/error overlays never stretch or vanish off-card. */
+html.pm-local-embed-mode [role="dialog"] {
+  top: 12px !important;
+  bottom: auto !important;
+  left: 8px !important;
+  right: auto !important;
+  transform: none !important;
+  width: calc(var(--pm-embed-w, 356px) - 16px) !important;
+  max-width: calc(var(--pm-embed-w, 356px) - 16px) !important;
+  max-height: 320px !important;
+  overflow: auto !important;
+}
+
+html.pm-local-embed-mode [data-sonner-toaster] {
+  top: 6px !important;
+  bottom: auto !important;
+  left: 6px !important;
+  right: auto !important;
+  width: calc(var(--pm-embed-w, 356px) - 12px) !important;
+  max-width: calc(var(--pm-embed-w, 356px) - 12px) !important;
+}
+
+/* Hide TOS footer notice, top coin/title/Up-Down header row, and related-crypto list ONLY inside embedded cards — NEVER hide Buy/Sell buttons or Cash out! */
+html.pm-local-embed-mode #trade-widget div.flex.flex-col.items-center:has(> button:only-child > a[href$="/tos"]),
+html.pm-local-embed-mode #trade-widget div.flex.flex-col.items-center:has(> span:only-child > a[href$="/tos"]),
+html.pm-local-embed-mode #trade-widget span:has(> a[href$="/tos"]),
+html.pm-local-embed-mode #trade-widget div.flex.flex-col > span.truncate.text-pk-content-secondary:has(+ span > span.shrink-0),
+html.pm-local-embed-mode #trade-widget div.flex.w-full.items-center.gap-3 > span[data-fade-root]:has(> img),
+html.pm-local-embed-mode #trade-widget div.flex.w-full.items-center.gap-3:has(span.truncate.text-pk-content-secondary):not(:has(button)),
+html.pm-local-embed-mode #trade-widget div:not(:has(button)):has(> div.flex.w-full.items-center.gap-3 > div.flex.flex-col > span.truncate.text-pk-content-secondary),
+html.pm-local-embed-mode #trade-widget div.mt-7:has(a[href*="/event/"][href*="-updown-"], a[href*="/perps"], [data-arrow-visibility] button) {
+  display: none !important;
+}
