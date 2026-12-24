@@ -47,33 +47,18 @@
     return `${route.langPrefix}/event/${lower}-updown-${route.period}-${slot}`;
   }
 
-  const ET_TIME_FMT = new Intl.DateTimeFormat("zh-CN", {
-    timeZone: "America/New_York",
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true,
-  });
-
-  const LOCAL_HM_FMT = new Intl.DateTimeFormat("zh-CN", {
+  const BJ_HM_FMT = new Intl.DateTimeFormat("zh-CN", {
+    timeZone: "Asia/Shanghai",
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
   });
 
-  function formatEtSlotLabel(slotSec) {
-    try {
-      // e.g. "下午10:05" -> "下午 10:05" to match Polymarket's native pill
-      return ET_TIME_FMT.format(new Date(slotSec * 1000)).replace(/^(上午|下午|凌晨|中午|晚上)(\d)/, "$1 $2");
-    } catch {
-      return "";
-    }
-  }
-
   function formatRangeTooltip(startSec, durationSec, dir) {
     try {
-      const a = LOCAL_HM_FMT.format(new Date(startSec * 1000));
-      const b = LOCAL_HM_FMT.format(new Date((startSec + durationSec) * 1000));
-      return `${a}-${b} ${dir === "up" ? "UP" : "DOWN"}（点击查看该期）`;
+      const a = BJ_HM_FMT.format(new Date(startSec * 1000));
+      const b = BJ_HM_FMT.format(new Date((startSec + durationSec) * 1000));
+      return `北京时间 ${a}-${b} ${dir === "up" ? "UP" : "DOWN"}（点击查看该期）`;
     } catch {
       return dir === "up" ? "UP" : "DOWN";
     }
@@ -92,8 +77,8 @@
 
   function formatRangeOnly(startSec, durationSec) {
     try {
-      const a = LOCAL_HM_FMT.format(new Date(startSec * 1000));
-      const b = LOCAL_HM_FMT.format(new Date((startSec + durationSec) * 1000));
+      const a = BJ_HM_FMT.format(new Date(startSec * 1000));
+      const b = BJ_HM_FMT.format(new Date((startSec + durationSec) * 1000));
       return `${a}-${b}`;
     } catch {
       return "";
@@ -202,15 +187,11 @@
       badge.dataset.direction = item.dir;
       badge.append(makeTriangleSvg(item.dir));
 
-      const etLabel = document.createElement("span");
-      etLabel.className = "pm-local-mt-past-et";
-      etLabel.textContent = `${formatEtSlotLabel(item.start + route.duration)} ET`;
+      const bjLabel = document.createElement("span");
+      bjLabel.className = "pm-local-mt-past-et";
+      bjLabel.textContent = formatRangeOnly(item.start, route.duration);
 
-      const localLabel = document.createElement("span");
-      localLabel.className = "pm-local-mt-past-local";
-      localLabel.textContent = formatRangeOnly(item.start, route.duration);
-
-      row.append(badge, etLabel, localLabel);
+      row.append(badge, bjLabel);
       entry.pastMenuEl.append(row);
     }
   }
@@ -250,14 +231,15 @@
       }
     }
 
-    // 2. Update current round pill using END time (slot + duration) to match Polymarket's native pill (e.g. 10:00-10:05 -> "下午 10:05").
+    // 2. Update current round pill using Beijing time range (e.g. 12:35-12:40).
     const now = Date.now();
     const isLive = now >= route.slot * 1000 && now < (route.slot + route.duration) * 1000;
-    const label = formatEtSlotLabel(route.slot + route.duration);
+    const label = formatRangeOnly(route.slot, route.duration);
     if (entry.slotTextEl.textContent !== label) {
       entry.slotTextEl.textContent = label;
     }
     entry.slotEl.dataset.live = isLive ? "true" : "false";
+    entry.slotEl.title = `北京时间 ${label}（点击切换到 ${entry.coin} 当前局主页面）`;
     const slotHref = buildMainUrl(route, entry.coin, route.slot);
     if (entry.slotEl.getAttribute("href") !== slotHref) {
       entry.slotEl.href = slotHref;
