@@ -100,6 +100,60 @@
     }
   }
 
+  function makeTrendIconSvg() {
+    const svgNS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(svgNS, "svg");
+    svg.setAttribute("viewBox", "0 0 14 14");
+    svg.setAttribute("aria-hidden", "true");
+    const line = document.createElementNS(svgNS, "path");
+    line.setAttribute("d", "M2 10.5L5.2 7.2L7.8 9.2L12 4");
+    line.setAttribute("fill", "none");
+    line.setAttribute("stroke", "currentColor");
+    line.setAttribute("stroke-width", "1.5");
+    line.setAttribute("stroke-linecap", "round");
+    line.setAttribute("stroke-linejoin", "round");
+    const arrow = document.createElementNS(svgNS, "path");
+    arrow.setAttribute("d", "M9.3 4H12V6.7");
+    arrow.setAttribute("fill", "none");
+    arrow.setAttribute("stroke", "currentColor");
+    arrow.setAttribute("stroke-width", "1.5");
+    arrow.setAttribute("stroke-linecap", "round");
+    arrow.setAttribute("stroke-linejoin", "round");
+    svg.append(line, arrow);
+    return svg;
+  }
+
+  function openCoinTrend(coin) {
+    const safe = /^[A-Z0-9]{2,12}$/.test(String(coin || "").toUpperCase())
+      ? String(coin).toUpperCase()
+      : "BTC";
+    const destination = `https://www.binance.com/zh-CN/trade/${safe}_USDT?type=spot#pm-local-chart-fullscreen`;
+    const fallbackOpen = () => {
+      const width = Math.min(1280, Math.max(900, Math.round(window.screen.availWidth * 0.72)));
+      const height = Math.min(820, Math.max(600, Math.round(window.screen.availHeight * 0.75)));
+      const left = Math.max(0, Math.round((window.screen.availWidth - width) / 2));
+      const top = Math.max(0, Math.round((window.screen.availHeight - height) / 2));
+      window.open(
+        destination,
+        "_blank",
+        `popup=yes,width=${width},height=${height},left=${left},top=${top},noopener,noreferrer`,
+      );
+    };
+    if (!chrome?.runtime?.sendMessage) {
+      fallbackOpen();
+      return;
+    }
+    const screenInfo = {
+      availLeft: window.screen.availLeft ?? 0,
+      availTop: window.screen.availTop ?? 0,
+      availWidth: window.screen.availWidth,
+      availHeight: window.screen.availHeight,
+    };
+    chrome.runtime.sendMessage({ type: "pm-open-trend-window", symbol: safe, screen: screenInfo }, (reply) => {
+      if (chrome.runtime.lastError || !reply?.ok) fallbackOpen();
+    });
+  }
+
   function makeChevronSvg() {
     const svgNS = "http://www.w3.org/2000/svg";
     const svg = document.createElementNS(svgNS, "svg");
@@ -416,13 +470,20 @@
     const deltaEl = document.createElement("span");
     deltaEl.className = "pm-local-mt-delta";
 
+    const trendBtn = document.createElement("button");
+    trendBtn.type = "button";
+    trendBtn.className = "pm-local-mt-trend-btn";
+    trendBtn.title = `在左侧打开 ${coin} 趋势`;
+    trendBtn.setAttribute("aria-label", `打开 ${coin} 趋势`);
+    trendBtn.append(makeTrendIconSvg());
+
     const reloadBtn = document.createElement("button");
     reloadBtn.type = "button";
     reloadBtn.className = "pm-local-mt-reload";
     reloadBtn.textContent = "↻";
     reloadBtn.title = `刷新 ${coin} 交易面板`;
 
-    meta.append(reloadBtn);
+    meta.append(trendBtn, reloadBtn);
     header.append(coinLink, historyGroup, meta);
 
     const wrap = document.createElement("div");
@@ -486,6 +547,12 @@
     });
 
     renderCardHistory(entry, route);
+
+    trendBtn.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      openCoinTrend(coin);
+    });
 
     reloadBtn.addEventListener("click", () => {
       const latest = parseRoute() || route;
