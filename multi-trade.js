@@ -5,8 +5,8 @@
 
   const STORAGE_KEY = "pmLocalMultiTrade";
   const CONTAINER_ID = "pm-local-multi-trade";
-  const WIDE_CLASS = "pm-local-multi-trade-wide";
-  const ALL_COINS = ["BTC", "ETH", "SOL"];
+  const SIDEBAR_CLASS = "pm-local-multi-trade-sidebar";
+  const ALL_COINS = ["BTC", "ETH"];
   const EMBED_HASH = "#pm-local-widget-embed";
   const DEFAULT_HEIGHT = 356;
   const MIN_HEIGHT = 310;
@@ -20,8 +20,6 @@
   let syncTimer = null;
   let unmountGraceTimer = null;
   let pendingMount = false;
-  let mainTwRo = null;
-  let observedMainTw = null;
 
   function parseRoute(pathname = window.location.pathname) {
     const match = pathname.match(/^(\/[a-z]{2}(?:-[a-z]{2})?)?\/event\/([a-z0-9]+)-updown-(5m|15m)-(\d+)\/?$/i);
@@ -261,6 +259,29 @@
     return bar?.matches("div.relative.flex.flex-col") ? bar : null;
   }
 
+  function findRightColumnHost() {
+    const tw = Array.from(document.querySelectorAll("#trade-widget"))
+      .find((el) => el.getClientRects().length > 0);
+    if (!tw) return null;
+    let el = tw.parentElement;
+    while (el && el !== document.body) {
+      const cls = typeof el.className === "string" ? el.className : "";
+      if (cls.includes("flex-col") && cls.includes("w-[372px]")) {
+        return { mode: "sidebar", host: el, tw };
+      }
+      el = el.parentElement;
+    }
+    return tw.parentElement ? { mode: "sidebar", host: tw.parentElement, tw } : null;
+  }
+
+  function findMountTarget() {
+    const rightCol = findRightColumnHost();
+    if (rightCol) return rightCol;
+    const bar = findAnchorBar();
+    if (bar && bar.parentElement) return { mode: "inline", bar };
+    return null;
+  }
+
   function postWidthToCard(entry, force = false) {
     if (!entry?.wrap || !entry?.iframe?.contentWindow) return;
     const rect = entry.wrap.getBoundingClientRect();
@@ -306,66 +327,22 @@
     }
   }
 
-  function clearWideLayout() {
-    document.documentElement?.classList?.remove(WIDE_CLASS);
-    if (mainTwRo) {
-      try { mainTwRo.disconnect(); } catch { /* Ignore. */ }
-      mainTwRo = null;
-    }
-    observedMainTw = null;
+  function clearLayoutMode() {
+    document.documentElement?.classList?.remove(SIDEBAR_CLASS);
   }
 
-  function updateWideLayout(bar) {
-    if (!containerEl || !containerEl.isConnected || !bar) {
-      clearWideLayout();
+  function applyLayoutMode(mode) {
+    if (!containerEl || !containerEl.isConnected) {
+      clearLayoutMode();
       return;
     }
-    const tw = Array.from(document.querySelectorAll("#trade-widget"))
-      .find((el) => el.getClientRects().length > 0) || null;
-    const twRect = tw ? tw.getBoundingClientRect() : null;
-    const barRect = bar.getBoundingClientRect();
-
-    // If #trade-widget is transiently unmounted during an SPA route swap on desktop, keep current wide-3 width without flashing narrow.
-    if (!twRect && containerEl.dataset.layout === "wide-3" && window.innerWidth >= 980) {
-      return;
+    if (mode === "sidebar") {
+      document.documentElement?.classList?.add(SIDEBAR_CLASS);
+      containerEl.dataset.layout = "sidebar";
+    } else {
+      clearLayoutMode();
+      containerEl.dataset.layout = "inline";
     }
-
-    // Desktop 2-column layout: #trade-widget sits to the right of bar.
-    if (twRect && twRect.left > barRect.right - 20) {
-      const spanWidth = Math.round(twRect.right - barRect.left);
-      if (spanWidth >= 920) {
-        document.documentElement?.classList?.add(WIDE_CLASS);
-        containerEl.dataset.layout = "wide-3";
-        containerEl.style.width = `${spanWidth}px`;
-
-        // Since html.pm-local-multi-trade-wide disables sticky on #trade-widget,
-        // both barRect and twRect scroll identically, so twRect.bottom - barRect.bottom is scroll-invariant!
-        const naturalGap = 16;
-        const neededTop = Math.max(naturalGap, Math.ceil(twRect.bottom - barRect.bottom + 14));
-        containerEl.style.marginTop = `${neededTop}px`;
-
-        if (tw !== observedMainTw && typeof ResizeObserver === "function") {
-          if (mainTwRo) {
-            try { mainTwRo.disconnect(); } catch { /* Ignore. */ }
-          }
-          observedMainTw = tw;
-          mainTwRo = new ResizeObserver(() => {
-            const latestBar = findAnchorBar();
-            if (latestBar) updateWideLayout(latestBar);
-          });
-          mainTwRo.observe(tw);
-        }
-
-        for (const entry of cards.values()) {
-          postWidthToCard(entry, false);
-        }
-        return;
-      }
-    }
-
-    // Narrow / single-column fallback: stay inside left column width (2 cols or 1 col).
-    clearWideLayout();
-    delete containerEl.dataset.layout;
     containerEl.style.width = "";
     containerEl.style.marginTop = "";
     for (const entry of cards.values()) {
@@ -375,7 +352,7 @@
 
   function unmount() {
     clearUnmountGrace();
-    clearWideLayout();
+    clearLayoutMode();
     for (const coin of Array.from(cards.keys())) {
       destroyCard(coin);
     }
@@ -694,37 +671,21 @@
     }
     clearUnmountGrace();
 
-    const bar = findAnchorBar();
-    if (!bar || !bar.parentElement) return;
+    const target = findMountTarget();
+    if (!target) return;
 
     const wasConnected = Boolean(containerEl && containerEl.isConnected);
     let wasReattached = false;
 
-    if (!containerEl || !wasConnected) {
-      const existing = document.getElementById(CONTAINER_ID);
-      if (existing && existing !== containerEl) existing.remove();
-
-      if (!containerEl) {
-        containerEl = document.createElement("section");
-        containerEl.id = CONTAINER_ID;
-        containerEl.setAttribute("aria-label", "多币同屏交易面板");
-      } else {
-        // Update stale iframe srcs BEFORE re-attaching containerEl so Chrome loads the new round directly.
-        wasReattached = true;
-        for (const entry of cards.values()) {
-          const targetUrl = buildEmbedUrl(route, entry.coin);
-          if (entry.iframe && entry.iframe.src !== targetUrl) {
-            entry.iframe.src = targetUrl;
-          }
-          entry.expectedSlot = route.slot;
-          entry.reportedSlot = 0;
-          entry.lastWidth = 0;
-          if (entry.loadingEl) entry.loadingEl.style.display = "";
-        }
+    const isAtTarget = (() => {
+      if (!containerEl || !wasConnected) return false;
+      if (target.mode === "sidebar") {
+        return containerEl.parentElement === target.host && containerEl.getClientRects().length > 0;
       }
-      bar.insertAdjacentElement("afterend", containerEl);
-    } else if (containerEl.previousElementSibling !== bar) {
-      wasReattached = true;
+      return containerEl.previousElementSibling === target.bar && containerEl.getClientRects().length > 0;
+    })();
+
+    const prepForReattach = () => {
       for (const entry of cards.values()) {
         const targetUrl = buildEmbedUrl(route, entry.coin);
         if (entry.iframe && entry.iframe.src !== targetUrl) {
@@ -735,11 +696,31 @@
         entry.lastWidth = 0;
         if (entry.loadingEl) entry.loadingEl.style.display = "";
       }
-      bar.insertAdjacentElement("afterend", containerEl);
+    };
+
+    if (!containerEl || !isAtTarget) {
+      const existing = document.getElementById(CONTAINER_ID);
+      if (existing && existing !== containerEl) existing.remove();
+
+      if (!containerEl) {
+        containerEl = document.createElement("section");
+        containerEl.id = CONTAINER_ID;
+        containerEl.setAttribute("aria-label", "多币同屏交易面板");
+      } else {
+        // Update stale iframe srcs BEFORE re-attaching containerEl so Chrome loads the new round directly.
+        wasReattached = true;
+        prepForReattach();
+      }
+
+      if (target.mode === "sidebar") {
+        target.host.append(containerEl);
+      } else {
+        target.bar.insertAdjacentElement("afterend", containerEl);
+      }
     }
 
+    applyLayoutMode(target.mode);
     syncCardsToRoute(route, wasReattached);
-    updateWideLayout(bar);
     for (const entry of cards.values()) {
       postWidthToCard(entry, false);
     }
@@ -844,11 +825,13 @@
 
   function isContainerHealthy() {
     if (!containerEl || !containerEl.isConnected) return false;
-    const bar = findAnchorBar();
-    if (!bar) return false;
-    if (containerEl.previousElementSibling !== bar) return false;
     if (containerEl.getClientRects().length === 0) return false;
-    return true;
+    const target = findMountTarget();
+    if (!target) return false;
+    if (target.mode === "sidebar") {
+      return containerEl.parentElement === target.host && containerEl.dataset.layout === "sidebar";
+    }
+    return containerEl.previousElementSibling === target.bar && containerEl.dataset.layout === "inline";
   }
 
   function start() {
@@ -873,10 +856,7 @@
       }
       if (!isContainerHealthy()) {
         scheduleSync(true);
-        return;
       }
-      const bar = findAnchorBar();
-      if (bar) updateWideLayout(bar);
     };
 
     if (typeof MutationObserver === "function") {
@@ -891,13 +871,8 @@
           }
           return true;
         });
-        if (relevant) {
-          if (!isContainerHealthy()) {
-            scheduleSync(true);
-          } else {
-            const bar = findAnchorBar();
-            if (bar) updateWideLayout(bar);
-          }
+        if (relevant && !isContainerHealthy()) {
+          scheduleSync(true);
         }
       }).observe(document.documentElement, { childList: true, subtree: true });
     }
@@ -922,8 +897,13 @@
     window.addEventListener("popstate", () => scheduleSync(true));
     window.addEventListener("resize", () => {
       if (!enabled) return;
-      const bar = findAnchorBar();
-      if (bar) updateWideLayout(bar);
+      if (!isContainerHealthy()) {
+        scheduleSync(true);
+      } else {
+        for (const entry of cards.values()) {
+          postWidthToCard(entry, false);
+        }
+      }
     });
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible" && enabled) scheduleSync(true);
