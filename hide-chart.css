@@ -558,8 +558,15 @@ html.dark #pm-local-coin-switcher > .pm-local-coin-btn[data-active="true"] .pm-l
   border: 1px solid var(--color-pk-border, rgba(128, 128, 128, 0.22));
 }
 
-/* When multi-trade card is stacked in the right column under #trade-widget,
- * disable sticky & max-height clipping so both trade cards scroll together cleanly. */
+/* When multi-trade row spans below #trade-widget (wide-3) or stacks in the right column (sidebar),
+ * disable sticky on the right column so cards never float over each other or get clipped. */
+html.pm-local-multi-trade-wide #trade-widget,
+html.pm-local-multi-trade-wide div.sticky:has(#trade-widget),
+html.pm-local-multi-trade-wide aside.sticky:has(#trade-widget),
+html.pm-local-multi-trade-wide aside:has(#trade-widget) > div.sticky {
+  position: static !important;
+}
+
 html.pm-local-multi-trade-sidebar #trade-widget,
 html.pm-local-multi-trade-sidebar div.sticky:has(#trade-widget),
 html.pm-local-multi-trade-sidebar aside.sticky:has(#trade-widget),
@@ -575,7 +582,7 @@ html.pm-local-multi-trade-sidebar #trade-widget {
 
 #pm-local-multi-trade {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
   gap: 12px;
   width: 100%;
@@ -583,6 +590,16 @@ html.pm-local-multi-trade-sidebar #trade-widget {
   box-sizing: border-box;
   position: relative;
   z-index: 2;
+}
+
+#pm-local-multi-trade[data-layout="wide-3"] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 680px) {
+  #pm-local-multi-trade {
+    grid-template-columns: 1fr;
+  }
 }
 
 #pm-local-multi-trade[data-layout="sidebar"] {

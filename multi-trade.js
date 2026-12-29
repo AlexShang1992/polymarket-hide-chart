@@ -5,11 +5,12 @@
 
   const STORAGE_KEY = "pmLocalMultiTrade";
   const CONTAINER_ID = "pm-local-multi-trade";
+  const WIDE_CLASS = "pm-local-multi-trade-wide";
   const SIDEBAR_CLASS = "pm-local-multi-trade-sidebar";
-  const ALL_COINS = ["BTC", "ETH"];
+  const ALL_COINS = ["BTC", "ETH", "XRP", "DOGE"];
   const EMBED_HASH = "#pm-local-widget-embed";
-  const DEFAULT_HEIGHT = 356;
-  const MIN_HEIGHT = 310;
+  const DEFAULT_HEIGHT = 310;
+  const MIN_HEIGHT = 270;
   const MAX_HEIGHT = 640;
 
   let enabled = false;
@@ -20,6 +21,8 @@
   let syncTimer = null;
   let unmountGraceTimer = null;
   let pendingMount = false;
+  let mainTwRo = null;
+  let observedMainTw = null;
 
   function parseRoute(pathname = window.location.pathname) {
     const match = pathname.match(/^(\/[a-z]{2}(?:-[a-z]{2})?)?\/event\/([a-z0-9]+)-updown-(5m|15m)-(\d+)\/?$/i);
@@ -274,9 +277,12 @@
     return tw.parentElement ? { mode: "sidebar", host: tw.parentElement, tw } : null;
   }
 
-  function findMountTarget() {
-    const rightCol = findRightColumnHost();
-    if (rightCol) return rightCol;
+  function findMountTarget(route) {
+    const wantedCount = targetCoinsForRoute(route).length;
+    if (wantedCount === 1) {
+      const rightCol = findRightColumnHost();
+      if (rightCol) return rightCol;
+    }
     const bar = findAnchorBar();
     if (bar && bar.parentElement) return { mode: "inline", bar };
     return null;
@@ -328,26 +334,88 @@
   }
 
   function clearLayoutMode() {
-    document.documentElement?.classList?.remove(SIDEBAR_CLASS);
+    document.documentElement?.classList?.remove(SIDEBAR_CLASS, WIDE_CLASS);
+    if (mainTwRo) {
+      try { mainTwRo.disconnect(); } catch { /* Ignore. */ }
+      mainTwRo = null;
+    }
+    observedMainTw = null;
   }
 
-  function applyLayoutMode(mode) {
-    if (!containerEl || !containerEl.isConnected) {
+  function updateWideLayout(bar) {
+    if (!containerEl || !containerEl.isConnected || !bar) {
       clearLayoutMode();
       return;
     }
-    if (mode === "sidebar") {
-      document.documentElement?.classList?.add(SIDEBAR_CLASS);
-      containerEl.dataset.layout = "sidebar";
-    } else {
-      clearLayoutMode();
-      containerEl.dataset.layout = "inline";
+    document.documentElement?.classList?.remove(SIDEBAR_CLASS);
+    const tw = Array.from(document.querySelectorAll("#trade-widget"))
+      .find((el) => el.getClientRects().length > 0) || null;
+    const twRect = tw ? tw.getBoundingClientRect() : null;
+    const barRect = bar.getBoundingClientRect();
+
+    // If #trade-widget is transiently unmounted during an SPA route swap on desktop, keep current wide-3 width without flashing narrow.
+    if (!twRect && containerEl.dataset.layout === "wide-3" && window.innerWidth >= 980) {
+      return;
     }
+
+    // Desktop 2-column layout: #trade-widget sits to the right of bar.
+    if (twRect && twRect.left > barRect.right - 20) {
+      const spanWidth = Math.round(twRect.right - barRect.left);
+      if (spanWidth >= 920) {
+        document.documentElement?.classList?.add(WIDE_CLASS);
+        containerEl.dataset.layout = "wide-3";
+        containerEl.style.width = `${spanWidth}px`;
+
+        const naturalGap = 16;
+        const neededTop = Math.max(naturalGap, Math.ceil(twRect.bottom - barRect.bottom + 14));
+        containerEl.style.marginTop = `${neededTop}px`;
+
+        if (tw !== observedMainTw && typeof ResizeObserver === "function") {
+          if (mainTwRo) {
+            try { mainTwRo.disconnect(); } catch { /* Ignore. */ }
+          }
+          observedMainTw = tw;
+          mainTwRo = new ResizeObserver(() => {
+            const latestBar = findAnchorBar();
+            if (latestBar && containerEl?.dataset?.layout !== "sidebar") updateWideLayout(latestBar);
+          });
+          mainTwRo.observe(tw);
+        }
+
+        for (const entry of cards.values()) {
+          postWidthToCard(entry, false);
+        }
+        return;
+      }
+    }
+
+    // Narrow / single-column fallback: stay inside left column width (2 cols or 1 col).
+    clearLayoutMode();
+    delete containerEl.dataset.layout;
     containerEl.style.width = "";
     containerEl.style.marginTop = "";
     for (const entry of cards.values()) {
       postWidthToCard(entry, false);
     }
+  }
+
+  function applyLayoutMode(target) {
+    if (!containerEl || !containerEl.isConnected || !target) {
+      clearLayoutMode();
+      return;
+    }
+    if (target.mode === "sidebar") {
+      clearLayoutMode();
+      document.documentElement?.classList?.add(SIDEBAR_CLASS);
+      containerEl.dataset.layout = "sidebar";
+      containerEl.style.width = "";
+      containerEl.style.marginTop = "";
+      for (const entry of cards.values()) {
+        postWidthToCard(entry, false);
+      }
+      return;
+    }
+    updateWideLayout(target.bar);
   }
 
   function unmount() {
@@ -671,7 +739,7 @@
     }
     clearUnmountGrace();
 
-    const target = findMountTarget();
+    const target = findMountTarget(route);
     if (!target) return;
 
     const wasConnected = Boolean(containerEl && containerEl.isConnected);
@@ -719,8 +787,8 @@
       }
     }
 
-    applyLayoutMode(target.mode);
     syncCardsToRoute(route, wasReattached);
+    applyLayoutMode(target);
     for (const entry of cards.values()) {
       postWidthToCard(entry, false);
     }
@@ -826,12 +894,13 @@
   function isContainerHealthy() {
     if (!containerEl || !containerEl.isConnected) return false;
     if (containerEl.getClientRects().length === 0) return false;
-    const target = findMountTarget();
+    const route = parseRoute() || currentRoute;
+    const target = findMountTarget(route);
     if (!target) return false;
     if (target.mode === "sidebar") {
       return containerEl.parentElement === target.host && containerEl.dataset.layout === "sidebar";
     }
-    return containerEl.previousElementSibling === target.bar && containerEl.dataset.layout === "inline";
+    return containerEl.previousElementSibling === target.bar && containerEl.dataset.layout !== "sidebar";
   }
 
   function start() {
@@ -856,7 +925,11 @@
       }
       if (!isContainerHealthy()) {
         scheduleSync(true);
+        return;
       }
+      const route = parseRoute() || currentRoute;
+      const target = findMountTarget(route);
+      if (target && target.mode === "inline") updateWideLayout(target.bar);
     };
 
     if (typeof MutationObserver === "function") {
@@ -871,8 +944,14 @@
           }
           return true;
         });
-        if (relevant && !isContainerHealthy()) {
-          scheduleSync(true);
+        if (relevant) {
+          if (!isContainerHealthy()) {
+            scheduleSync(true);
+          } else {
+            const route = parseRoute() || currentRoute;
+            const target = findMountTarget(route);
+            if (target && target.mode === "inline") updateWideLayout(target.bar);
+          }
         }
       }).observe(document.documentElement, { childList: true, subtree: true });
     }
@@ -900,9 +979,9 @@
       if (!isContainerHealthy()) {
         scheduleSync(true);
       } else {
-        for (const entry of cards.values()) {
-          postWidthToCard(entry, false);
-        }
+        const route = parseRoute() || currentRoute;
+        const target = findMountTarget(route);
+        if (target) applyLayoutMode(target);
       }
     });
     document.addEventListener("visibilitychange", () => {
