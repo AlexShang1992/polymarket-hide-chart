@@ -456,36 +456,6 @@ html.dark div.relative.flex.flex-col:has(> div > #price-chart-container) a[href*
   background: var(--color-button-secondary-bg-hover, rgba(128, 128, 128, 0.14));
 }
 
-#pm-local-recent-circles .pm-local-recent-circle[data-in-streak="up"] {
-  border-color: rgba(22, 163, 74, 0.55);
-  background: rgba(22, 163, 74, 0.09);
-}
-
-#pm-local-recent-circles .pm-local-recent-circle[data-in-streak="down"] {
-  border-color: rgba(220, 38, 38, 0.55);
-  background: rgba(220, 38, 38, 0.09);
-}
-
-#pm-local-recent-circles .pm-local-recent-circle[data-in-streak="alt"] {
-  border-color: rgba(124, 58, 237, 0.55);
-  background: rgba(124, 58, 237, 0.09);
-}
-
-html.dark #pm-local-recent-circles .pm-local-recent-circle[data-in-streak="up"] {
-  border-color: rgba(74, 222, 128, 0.55);
-  background: rgba(34, 197, 94, 0.15);
-}
-
-html.dark #pm-local-recent-circles .pm-local-recent-circle[data-in-streak="down"] {
-  border-color: rgba(248, 113, 113, 0.55);
-  background: rgba(239, 68, 68, 0.15);
-}
-
-html.dark #pm-local-recent-circles .pm-local-recent-circle[data-in-streak="alt"] {
-  border-color: rgba(167, 139, 250, 0.6);
-  background: rgba(139, 92, 246, 0.18);
-}
-
 #pm-local-recent-circles .pm-local-recent-circle[data-direction="pending"],
 #pm-local-recent-circles .pm-local-recent-circle[data-provisional="true"] {
   border-style: dashed;
@@ -1046,14 +1016,6 @@ html.pm-local-multi-trade-sidebar #trade-widget {
   font-size: 11px;
   font-weight: 700;
   line-height: 1;
-}
-
-#pm-local-multi-trade .pm-local-mt-circle[data-in-streak="up"] {
-  box-shadow: 0 0 0 1.5px rgba(22, 163, 74, 0.45);
-}
-
-#pm-local-multi-trade .pm-local-mt-circle[data-in-streak="down"] {
-  box-shadow: 0 0 0 1.5px rgba(239, 68, 68, 0.45);
 }
 
 #pm-local-multi-trade .pm-local-mt-circle:hover {
