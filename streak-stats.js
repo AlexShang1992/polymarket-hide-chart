@@ -304,20 +304,17 @@
     return pastBtn;
   }
 
-  function mountRecentStrip(bar, box) {
+  function mountRecentStrip(bar, box, nativeTarget) {
+    if (nativeTarget && nativeTarget.parentElement) {
+      if (nativeTarget.nextElementSibling !== box) {
+        nativeTarget.after(box);
+      }
+      return true;
+    }
     const toolbar = document.getElementById("pm-local-trend-toolbar");
     if (toolbar && toolbar.parentElement === bar) {
       if (toolbar.previousElementSibling !== box) {
         toolbar.before(box);
-      }
-      return true;
-    }
-    const pastBtn = findPastButton(bar);
-    const pillRow = pastBtn?.closest("div.relative.z-\\[2\\]") ||
-      Array.from(bar.children).find((el) => el.contains(pastBtn));
-    if (pillRow && pillRow.parentElement === bar) {
-      if (pillRow.nextElementSibling !== box) {
-        pillRow.after(box);
       }
       return true;
     }
@@ -402,7 +399,7 @@
       box.append(myPastBtn, dotsWrap, badge);
     }
 
-    // Hide the redundant native "过去" button / unlabeled circle pill on Row 1 while our labeled Beijing-time strip is shown.
+    // Hide the redundant native "过去" button / unlabeled circle pill on Row 1 while our labeled Beijing-time chips sit in its place.
     const nativeTarget = findNativePastTarget(bar);
     for (const el of document.querySelectorAll(`.${hiddenNativePastClass}`)) {
       if (el !== nativeTarget) el.classList.remove(hiddenNativePastClass);
@@ -411,7 +408,7 @@
       nativeTarget.classList.add(hiddenNativePastClass);
     }
 
-    mountRecentStrip(bar, box);
+    mountRecentStrip(bar, box, nativeTarget);
 
     const langMatch = location.pathname.match(/^(\/[a-z]{2}(?:-[a-z]{2})?)(?=\/event\/)/i);
     const langPrefix = langMatch ? langMatch[1] : "";

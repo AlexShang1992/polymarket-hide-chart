@@ -367,12 +367,11 @@ html.dark div.relative.flex.flex-col:has(> div > #price-chart-container) a[href*
 
 #pm-local-recent-circles {
   position: relative;
-  z-index: 2;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
+  flex-wrap: nowrap;
+  gap: 5px;
+  flex-shrink: 0;
   font-variant-numeric: tabular-nums;
 }
 
@@ -380,8 +379,8 @@ html.dark div.relative.flex.flex-col:has(> div > #price-chart-container) a[href*
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  height: 28px;
-  padding: 0 10px;
+  height: 32px;
+  padding: 0 9px;
   box-sizing: border-box;
   border-radius: 9999px;
   border: 1px solid var(--color-pk-border, rgba(128, 128, 128, 0.22));
@@ -415,16 +414,17 @@ html.dark div.relative.flex.flex-col:has(> div > #price-chart-container) a[href*
 #pm-local-recent-circles > .pm-local-recent-dots {
   display: inline-flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
+  flex-wrap: nowrap;
+  gap: 4px;
+  flex-shrink: 0;
 }
 
 #pm-local-recent-circles .pm-local-recent-circle {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 28px;
-  padding: 0 8px 0 5px;
+  gap: 4px;
+  height: 32px;
+  padding: 0 7px 0 4px;
   box-sizing: border-box;
   border-radius: 9999px;
   border: 1px solid var(--color-pk-border, rgba(128, 128, 128, 0.2));
@@ -649,8 +649,8 @@ html.dark #pm-local-past-menu {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 28px;
-  padding: 0 10px;
+  height: 32px;
+  padding: 0 9px;
   box-sizing: border-box;
   border-radius: 9999px;
   font-size: 12px;
