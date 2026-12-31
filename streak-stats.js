@@ -324,6 +324,26 @@
     return true;
   }
 
+  function localizeNativePills(bar) {
+    if (!bar) return;
+    for (const anchor of bar.querySelectorAll('a[href*="-updown-"]')) {
+      if (anchor.closest(`#price-chart-container, #${recentCirclesId}, #pm-local-future-pos-strip, #pm-local-multi-trade`)) continue;
+      const p = anchor.querySelector("p");
+      if (!p) continue;
+      try {
+        const parsed = new URL(anchor.href, location.origin);
+        const m = parsed.pathname.match(/\/event\/([a-z0-9]+)-updown-(5m|15m)-(\d+)\/?$/i);
+        if (!m) continue;
+        const start = Number(m[3]);
+        if (!Number.isFinite(start)) continue;
+        const bj = formatHHMM(start);
+        if (p.dataset.pmBjTime !== bj) {
+          p.dataset.pmBjTime = bj;
+        }
+      } catch { /* Ignore malformed href. */ }
+    }
+  }
+
   function renderRecentCircles(state) {
     const existing = document.getElementById(recentCirclesId);
     if (!state) {
@@ -409,6 +429,7 @@
     }
 
     mountRecentStrip(bar, box, nativeTarget);
+    localizeNativePills(bar);
 
     const langMatch = location.pathname.match(/^(\/[a-z]{2}(?:-[a-z]{2})?)(?=\/event\/)/i);
     const langPrefix = langMatch ? langMatch[1] : "";
