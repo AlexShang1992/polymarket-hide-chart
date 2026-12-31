@@ -102,15 +102,6 @@
     return `${formatHHMM(start)}-${formatHHMM(start + duration)}`;
   }
 
-  function formatCompactRange(start, duration) {
-    const a = formatHHMM(start);
-    const b = formatHHMM(start + duration);
-    if (a.slice(0, 3) === b.slice(0, 3)) {
-      return `${a}-${b.slice(3)}`;
-    }
-    return `${a}-${b}`;
-  }
-
   function createTriangleSvg(direction) {
     const ns = "http://www.w3.org/2000/svg";
     const svg = document.createElementNS ? document.createElementNS(ns, "svg") : document.createElement("svg");
@@ -161,26 +152,11 @@
       if (r.provisional) runProvisional = true;
     }
 
-    let altRun = 1;
-    let prevDir = dir;
-    let altProvisional = Boolean(latestRow.provisional);
-    for (let s = latestStart - duration; s >= slot - historySeconds; s -= duration) {
-      const r = rows.get(s);
-      if (!r || !["up", "down"].includes(r.direction) || r.direction === prevDir) break;
-      altRun++;
-      prevDir = r.direction;
-      if (r.provisional) altProvisional = true;
-    }
-
     const streakStarts = new Set();
-    let streakMode = dir;
-    if (run >= 2) {
+    let streakMode = "";
+    if (run >= 3) {
+      streakMode = dir;
       for (let i = 0; i < run; i++) streakStarts.add(latestStart - i * duration);
-    } else if (altRun >= 3) {
-      streakMode = "alt";
-      for (let i = 0; i < altRun; i++) streakStarts.add(latestStart - i * duration);
-    } else {
-      streakStarts.add(latestStart);
     }
 
     const items = [];
@@ -193,11 +169,10 @@
     return {
       dir,
       run,
-      altRun,
       streakMode,
       streakStarts,
       pendingLatest,
-      provisional: run >= 2 ? runProvisional : altProvisional,
+      provisional: runProvisional,
       latestStart,
       items,
     };
@@ -219,7 +194,7 @@
     const box = document.getElementById(recentCirclesId);
     if (!box || !menu) return;
     const rect = box.getBoundingClientRect();
-    const menuWidth = Math.max(220, menu.offsetWidth || 220);
+    const menuWidth = Math.max(164, menu.offsetWidth || 164);
     const maxLeft = Math.max(8, window.innerWidth - menuWidth - 8);
     const left = Math.min(Math.max(8, rect.left), maxLeft);
     const top = Math.min(window.innerHeight - 80, rect.bottom + 6);
@@ -240,14 +215,14 @@
     menu.replaceChildren();
     const header = document.createElement("div");
     header.className = "pm-local-past-menu-head";
-    header.textContent = `早于 ${formatHHMM(oldestExposedStart)}（无缝接右侧，不重叠）`;
+    header.textContent = `早于 ${formatHHMM(oldestExposedStart)}（不重叠）`;
     menu.append(header);
 
     for (let i = 1; i <= PAST_MENU_COUNT; i++) {
       const start = oldestExposedStart - i * state.duration;
       const row = state.rows.get(start);
       const dir = row?.direction === "up" || row?.direction === "down" ? row.direction : null;
-      const inStreak = Boolean(streakInfo?.streakStarts?.has(start));
+      const inStreak = Boolean(streakInfo?.streakMode && streakInfo?.streakStarts?.has(start));
 
       const item = document.createElement("a");
       item.className = "pm-local-past-item";
@@ -267,7 +242,7 @@
 
       const timeEl = document.createElement("span");
       timeEl.className = "pm-local-past-time";
-      timeEl.textContent = formatRange(start, state.duration);
+      timeEl.textContent = formatHHMM(start);
 
       const tagEl = document.createElement("span");
       tagEl.className = "pm-local-past-dir";
@@ -285,41 +260,23 @@
   }
 
   function buildStreakBadge(badge, state, info) {
-    if (!info?.dir) {
+    if (!info?.dir || info.run < 3) {
       badge.style.display = "none";
       return;
     }
     badge.style.display = "";
 
-    let mode = info.streakMode;
-    let text = "";
-    if (info.run >= 2) {
-      const label = info.dir === "up" ? "连涨" : "连跌";
-      text = `${info.pendingLatest ? "前" : ""}${label} ${info.run} 期`;
-    } else if (info.altRun >= 3) {
-      mode = "alt";
-      text = `${info.pendingLatest ? "前" : ""}交替震荡 ${info.altRun} 期`;
-    } else {
-      text = `${info.pendingLatest ? "前期 " : "最新 "}${info.dir === "up" ? "UP" : "DOWN"}`;
-    }
+    const mode = info.dir;
+    const label = info.dir === "up" ? "连涨" : "连跌";
+    const text = `${info.pendingLatest ? "前" : ""}${label} ${info.run} 期`;
 
-    const streakSpan = info.latestStart !== null
-      ? (() => {
-          const count = info.run >= 2 ? info.run : (info.altRun >= 3 ? info.altRun : 1);
-          const firstStart = info.latestStart - (count - 1) * state.duration;
-          return `${formatHHMM(firstStart)}-${formatHHMM(info.latestStart + state.duration)}`;
-        })()
-      : "";
-
-    const summaryLine = info.run >= 2
-      ? `当前连续 ${info.dir.toUpperCase()} ${info.run} 期（${streakSpan}）${info.pendingLatest ? "，最新一期结算中" : ""}`
-      : info.altRun >= 3
-        ? `当前交替震荡（UP/DOWN 一替一换）${info.altRun} 期（${streakSpan}）${info.pendingLatest ? "，最新一期结算中" : ""}`
-        : `最近一期 ${info.dir.toUpperCase()}（${streakSpan}）${info.pendingLatest ? "，最新一期结算中" : ""}`;
+    const firstStart = info.latestStart - (info.run - 1) * state.duration;
+    const streakSpan = `${formatHHMM(firstStart)} 起`;
+    const summaryLine = `当前连续 ${info.dir.toUpperCase()} ${info.run} 期（${streakSpan}）${info.pendingLatest ? "，最新一期结算中" : ""}`;
     const detailLines = info.items.map((x) => {
       const tag = x.dir ? `${x.dir.toUpperCase()}${x.provisional ? "（暂判）" : ""}` : "结算中";
       const mark = info.streakStarts.has(x.start) ? " ← 计入当前" : "";
-      return `${formatRange(x.start, state.duration)}  ${tag}${mark}`;
+      return `${formatHHMM(x.start)}  ${tag}${mark}`;
     });
     const title = `${summaryLine}\n${detailLines.join("\n")}`;
 
@@ -487,12 +444,10 @@
 
         const timeSpan = document.createElement("span");
         timeSpan.className = "pm-local-recent-time";
-        timeSpan.textContent = formatCompactRange(item.start, state.duration);
+        timeSpan.textContent = formatHHMM(item.start);
 
         const rangeText = formatRange(item.start, state.duration);
-        const streakNote = item.inStreak
-          ? (item.inStreak === "alt" ? " · 属于当前交替震荡" : ` · 属于当前连续 ${item.inStreak.toUpperCase()}`)
-          : "";
+        const streakNote = item.inStreak ? ` · 属于当前连续 ${item.inStreak.toUpperCase()}` : "";
         const label = item.direction
           ? `北京时间 ${rangeText} ${item.direction.toUpperCase()}${item.provisional ? "（暂判）" : ""}${streakNote}`
           : `北京时间 ${rangeText} 结算中…`;
