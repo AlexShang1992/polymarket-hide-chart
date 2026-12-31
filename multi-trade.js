@@ -76,6 +76,14 @@
     return svg;
   }
 
+  function formatStartOnly(startSec) {
+    try {
+      return BJ_HM_FMT.format(new Date(startSec * 1000));
+    } catch {
+      return "";
+    }
+  }
+
   function formatRangeOnly(startSec, durationSec) {
     try {
       const a = BJ_HM_FMT.format(new Date(startSec * 1000));
@@ -84,6 +92,32 @@
     } catch {
       return "";
     }
+  }
+
+  function computeCardStreak(outcomeMap, slot, duration) {
+    let latestStart = slot - duration;
+    let pendingLatest = false;
+    let latestDir = outcomeMap.get(latestStart);
+    if (latestDir !== "up" && latestDir !== "down") {
+      pendingLatest = true;
+      latestStart -= duration;
+      latestDir = outcomeMap.get(latestStart);
+    }
+    if (latestDir !== "up" && latestDir !== "down") {
+      return { dir: null, run: 0, streakMode: "", streakStarts: new Set(), pendingLatest, latestStart: null };
+    }
+    let run = 0;
+    for (let s = latestStart; s >= slot - 7200; s -= duration) {
+      if (outcomeMap.get(s) !== latestDir) break;
+      run++;
+    }
+    const streakStarts = new Set();
+    let streakMode = "";
+    if (run >= 3) {
+      streakMode = latestDir;
+      for (let i = 0; i < run; i++) streakStarts.add(latestStart - i * duration);
+    }
+    return { dir: latestDir, run, streakMode, streakStarts, pendingLatest, latestStart };
   }
 
   function makeTrendIconSvg() {
@@ -167,8 +201,14 @@
     }
   }
 
-  function renderPastMenu(entry, route, olderItems) {
+  function renderPastMenu(entry, route, olderItems, oldestExposedStart, streakInfo) {
     entry.pastMenuEl.textContent = "";
+    if (Number.isFinite(oldestExposedStart)) {
+      const head = document.createElement("div");
+      head.className = "pm-local-mt-past-head";
+      head.textContent = `早于 ${formatStartOnly(oldestExposedStart)}（不重叠）`;
+      entry.pastMenuEl.append(head);
+    }
     if (!olderItems || olderItems.length === 0) {
       const empty = document.createElement("div");
       empty.className = "pm-local-mt-past-empty";
@@ -179,20 +219,33 @@
     // Show newest-first among the older rounds (strictly non-overlapping with the 4 exposed circles).
     for (let i = olderItems.length - 1; i >= 0; i--) {
       const item = olderItems[i];
+      const inStreak = Boolean(streakInfo?.streakMode && streakInfo?.streakStarts?.has(item.start));
       const row = document.createElement("a");
       row.className = "pm-local-mt-past-item";
+      if (inStreak) row.dataset.inStreak = streakInfo.streakMode;
       row.href = buildMainUrl(route, entry.coin, item.start);
 
       const badge = document.createElement("span");
       badge.className = "pm-local-mt-circle";
-      badge.dataset.direction = item.dir;
-      badge.append(makeTriangleSvg(item.dir));
+      badge.dataset.direction = item.dir || "pending";
+      if (item.dir) {
+        badge.append(makeTriangleSvg(item.dir));
+      } else {
+        badge.textContent = "·";
+      }
 
       const bjLabel = document.createElement("span");
       bjLabel.className = "pm-local-mt-past-et";
-      bjLabel.textContent = formatRangeOnly(item.start, route.duration);
+      bjLabel.textContent = formatStartOnly(item.start);
 
       row.append(badge, bjLabel);
+      if (inStreak) {
+        const tag = document.createElement("span");
+        tag.className = "pm-local-mt-past-cont";
+        tag.dataset.direction = item.dir;
+        tag.textContent = "延续";
+        row.append(tag);
+      }
       entry.pastMenuEl.append(row);
     }
   }
@@ -201,46 +254,83 @@
     if (!entry || !route) return;
 
     // 1. Fetch all confirmed outcomes strictly before current slot from coin-switcher.js cache (zero extra API calls).
-    // Exposed circles = latest 4; "过去" dropdown = strictly older ones (zero overlap!).
+    // Exposed circles = exact 4 continuous slots before route.slot; "过去" dropdown = strictly older slots (zero overlap!).
     const allPast = globalThis.pmLocalCoinSwitcher?.getRecentOutcomes?.(entry.coin, route.slot, route.duration, 0) || [];
-    const recent = allPast.slice(-4);
-    const older = allPast.length > 4 ? allPast.slice(0, allPast.length - 4) : [];
+    const outcomeMap = new Map(allPast.map((x) => [x.start, x.dir]));
+    const streakInfo = computeCardStreak(outcomeMap, route.slot, route.duration);
 
-    const key = recent.map((x) => `${x.start}:${x.dir}`).join(",") + "|" + older.map((x) => `${x.start}:${x.dir}`).join(",");
+    const oldestExposedStart = route.slot - 4 * route.duration;
+    const recent = [];
+    for (let i = 4; i >= 1; i--) {
+      const start = route.slot - i * route.duration;
+      recent.push({ start, dir: outcomeMap.get(start) || null });
+    }
+    const older = allPast.filter((x) => x.start < oldestExposedStart);
+
+    const key = recent.map((x) => `${x.start}:${x.dir || ""}`).join(",") + "|" +
+      older.map((x) => `${x.start}:${x.dir}`).join(",") + "|" +
+      `${streakInfo.streakMode}:${streakInfo.run}:${streakInfo.pendingLatest}`;
     if (key !== entry.lastCirclesKey) {
       entry.lastCirclesKey = key;
       entry.olderItems = older;
+      entry.oldestExposedStart = oldestExposedStart;
+      entry.streakInfo = streakInfo;
       entry.circlesEl.textContent = "";
-      if (recent.length > 0) {
+      if (allPast.length > 0) {
         entry.circlesEl.style.display = "";
         entry.pastSepEl.style.display = "";
         for (const item of recent) {
           const a = document.createElement("a");
           a.className = "pm-local-mt-circle";
-          a.dataset.direction = item.dir;
+          a.dataset.direction = item.dir || "pending";
+          if (streakInfo.streakMode && streakInfo.streakStarts.has(item.start)) {
+            a.dataset.inStreak = streakInfo.streakMode;
+          }
           a.href = buildMainUrl(route, entry.coin, item.start);
-          a.title = formatRangeTooltip(item.start, route.duration, item.dir);
-          a.append(makeTriangleSvg(item.dir));
+          a.title = item.dir
+            ? formatRangeTooltip(item.start, route.duration, item.dir)
+            : `北京时间 ${formatRangeOnly(item.start, route.duration)} 结算中…`;
+          if (item.dir) {
+            a.append(makeTriangleSvg(item.dir));
+          } else {
+            a.textContent = "·";
+          }
           entry.circlesEl.append(a);
         }
       } else {
         entry.circlesEl.style.display = "none";
         entry.pastSepEl.style.display = "none";
       }
+
+      if (entry.streakEl) {
+        if (streakInfo.run >= 3 && streakInfo.dir) {
+          const arrow = streakInfo.dir === "up" ? "↑" : "↓";
+          entry.streakEl.style.display = "";
+          entry.streakEl.dataset.mode = streakInfo.dir;
+          if (streakInfo.pendingLatest) entry.streakEl.dataset.provisional = "true";
+          else delete entry.streakEl.dataset.provisional;
+          entry.streakEl.textContent = `${streakInfo.pendingLatest ? "前" : ""}连${arrow}${streakInfo.run}`;
+          const firstStart = streakInfo.latestStart - (streakInfo.run - 1) * route.duration;
+          entry.streakEl.title = `${entry.coin} 当前连续 ${streakInfo.dir.toUpperCase()} ${streakInfo.run} 期（${formatStartOnly(firstStart)} 起）${streakInfo.pendingLatest ? "，最新一期结算中" : ""}`;
+        } else {
+          entry.streakEl.style.display = "none";
+        }
+      }
+
       if (entry.pastOpen) {
-        renderPastMenu(entry, route, older);
+        renderPastMenu(entry, route, older, oldestExposedStart, streakInfo);
       }
     }
 
-    // 2. Update current round pill using Beijing time range (e.g. 12:35-12:40).
+    // 2. Update current round pill using Beijing start time only (e.g. 14:10).
     const now = Date.now();
     const isLive = now >= route.slot * 1000 && now < (route.slot + route.duration) * 1000;
-    const label = formatRangeOnly(route.slot, route.duration);
+    const label = formatStartOnly(route.slot);
     if (entry.slotTextEl.textContent !== label) {
       entry.slotTextEl.textContent = label;
     }
     entry.slotEl.dataset.live = isLive ? "true" : "false";
-    entry.slotEl.title = `北京时间 ${label}（点击切换到 ${entry.coin} 当前局主页面）`;
+    entry.slotEl.title = `北京时间 ${formatRangeOnly(route.slot, route.duration)}（点击切换到 ${entry.coin} 当前局主页面）`;
     const slotHref = buildMainUrl(route, entry.coin, route.slot);
     if (entry.slotEl.getAttribute("href") !== slotHref) {
       entry.slotEl.href = slotHref;
@@ -477,6 +567,10 @@
 
     pastPill.append(pastBtn, pastSepEl, circlesEl, pastMenuEl);
 
+    const streakEl = document.createElement("span");
+    streakEl.className = "pm-local-mt-streak";
+    streakEl.style.display = "none";
+
     const slotEl = document.createElement("a");
     slotEl.className = "pm-local-mt-slot";
     slotEl.href = buildMainUrl(route, coin);
@@ -486,7 +580,7 @@
     const slotTextEl = document.createElement("span");
     slotEl.append(slotDotEl, slotTextEl);
 
-    historyGroup.append(pastPill, slotEl);
+    historyGroup.append(pastPill, streakEl, slotEl);
 
     const meta = document.createElement("div");
     meta.className = "pm-local-mt-meta";
@@ -539,7 +633,10 @@
       pastMenuEl,
       pastOpen: false,
       olderItems: [],
+      oldestExposedStart: 0,
+      streakInfo: null,
       circlesEl,
+      streakEl,
       slotEl,
       slotTextEl,
       lastCirclesKey: "",
@@ -566,7 +663,7 @@
       pastBtn.setAttribute("aria-expanded", willOpen ? "true" : "false");
       if (willOpen) {
         const latestRoute = parseRoute() || currentRoute || route;
-        renderPastMenu(entry, latestRoute, entry.olderItems);
+        renderPastMenu(entry, latestRoute, entry.olderItems, entry.oldestExposedStart, entry.streakInfo);
         pastMenuEl.style.display = "flex";
       } else {
         pastMenuEl.style.display = "none";
