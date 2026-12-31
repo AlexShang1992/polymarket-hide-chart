@@ -223,10 +223,8 @@
     // Show newest-first among the older rounds (strictly non-overlapping with the 4 exposed circles).
     for (let i = olderItems.length - 1; i >= 0; i--) {
       const item = olderItems[i];
-      const inStreak = Boolean(streakInfo?.streakMode && streakInfo?.streakStarts?.has(item.start));
       const row = document.createElement("a");
       row.className = "pm-local-mt-past-item";
-      if (inStreak) row.dataset.inStreak = streakInfo.streakMode;
       row.href = buildMainUrl(route, entry.coin, item.start);
 
       const badge = document.createElement("span");
@@ -243,13 +241,6 @@
       bjLabel.textContent = formatStartOnly(item.start);
 
       row.append(badge, bjLabel);
-      if (inStreak) {
-        const tag = document.createElement("span");
-        tag.className = "pm-local-mt-past-cont";
-        tag.dataset.direction = item.dir;
-        tag.textContent = "延续";
-        row.append(tag);
-      }
       entry.pastMenuEl.append(row);
     }
   }

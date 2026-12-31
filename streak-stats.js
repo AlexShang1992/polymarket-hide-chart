@@ -231,11 +231,9 @@
       const start = oldestExposedStart - i * state.duration;
       const row = state.rows.get(start);
       const dir = row?.direction === "up" || row?.direction === "down" ? row.direction : null;
-      const inStreak = Boolean(streakInfo?.streakMode && streakInfo?.streakStarts?.has(start));
 
       const item = document.createElement("a");
       item.className = "pm-local-past-item";
-      if (inStreak) item.dataset.inStreak = streakInfo.streakMode;
       item.href = `${langPrefix}/event/${state.coinSlug}-updown-${periodSlug}-${start}`;
 
       const dot = document.createElement("span");
@@ -254,13 +252,7 @@
       timeEl.textContent = formatHHMM(start);
 
       item.append(dot, timeEl);
-      if (inStreak) {
-        const tagEl = document.createElement("span");
-        tagEl.className = "pm-local-past-dir";
-        tagEl.dataset.direction = dir;
-        tagEl.textContent = "延续";
-        item.append(tagEl);
-      } else if (!dir) {
+      if (!dir) {
         const tagEl = document.createElement("span");
         tagEl.className = "pm-local-past-dir";
         tagEl.dataset.direction = "pending";
