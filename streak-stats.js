@@ -102,6 +102,15 @@
     return `${formatHHMM(start)}-${formatHHMM(start + duration)}`;
   }
 
+  function formatCompactRange(start, duration) {
+    const a = formatHHMM(start);
+    const b = formatHHMM(start + duration);
+    if (a.slice(0, 3) === b.slice(0, 3)) {
+      return `${a}-${b.slice(3)}`;
+    }
+    return `${a}-${b}`;
+  }
+
   function createTriangleSvg(direction) {
     const ns = "http://www.w3.org/2000/svg";
     const svg = document.createElementNS ? document.createElementNS(ns, "svg") : document.createElement("svg");
@@ -163,6 +172,17 @@
       if (r.provisional) altProvisional = true;
     }
 
+    const streakStarts = new Set();
+    let streakMode = dir;
+    if (run >= 2) {
+      for (let i = 0; i < run; i++) streakStarts.add(latestStart - i * duration);
+    } else if (altRun >= 3) {
+      streakMode = "alt";
+      for (let i = 0; i < altRun; i++) streakStarts.add(latestStart - i * duration);
+    } else {
+      streakStarts.add(latestStart);
+    }
+
     const items = [];
     for (let i = 1; i <= 6; i++) {
       const s = slot - i * duration;
@@ -174,6 +194,8 @@
       dir,
       run,
       altRun,
+      streakMode,
+      streakStarts,
       pendingLatest,
       provisional: run >= 2 ? runProvisional : altProvisional,
       latestStart,
@@ -214,20 +236,22 @@
     if (menu) menu.style.display = "none";
   }
 
-  function populatePastMenu(menu, state, oldestExposedStart, langPrefix, periodSlug) {
+  function populatePastMenu(menu, state, oldestExposedStart, streakInfo, langPrefix, periodSlug) {
     menu.replaceChildren();
     const header = document.createElement("div");
     header.className = "pm-local-past-menu-head";
-    header.textContent = "更早记录 · 北京时间（不含右侧 4 期）";
+    header.textContent = `早于 ${formatHHMM(oldestExposedStart)}（无缝接右侧，不重叠）`;
     menu.append(header);
 
     for (let i = 1; i <= PAST_MENU_COUNT; i++) {
       const start = oldestExposedStart - i * state.duration;
       const row = state.rows.get(start);
       const dir = row?.direction === "up" || row?.direction === "down" ? row.direction : null;
+      const inStreak = Boolean(streakInfo?.streakStarts?.has(start));
 
       const item = document.createElement("a");
       item.className = "pm-local-past-item";
+      if (inStreak) item.dataset.inStreak = streakInfo.streakMode;
       item.href = `${langPrefix}/event/${state.coinSlug}-updown-${periodSlug}-${start}`;
 
       const dot = document.createElement("span");
@@ -249,7 +273,7 @@
       tagEl.className = "pm-local-past-dir";
       if (dir) {
         tagEl.dataset.direction = dir;
-        tagEl.textContent = dir === "up" ? "UP" : "DOWN";
+        tagEl.textContent = inStreak ? `${dir === "up" ? "UP" : "DOWN"} · 延续` : (dir === "up" ? "UP" : "DOWN");
       } else {
         tagEl.dataset.direction = "pending";
         tagEl.textContent = "待确认";
@@ -260,48 +284,42 @@
     }
   }
 
-  function renderCurrentStreakBadge(state, bar, anchorEl) {
-    const existing = document.getElementById(currentStreakId);
-    if (!state || !bar || !anchorEl?.parentElement) {
-      existing?.remove();
+  function buildStreakBadge(badge, state, info) {
+    if (!info?.dir) {
+      badge.style.display = "none";
       return;
     }
+    badge.style.display = "";
 
-    const info = computeCurrentStreak(state.rows, state.slot, state.duration);
-    if (!info.dir) {
-      existing?.remove();
-      return;
-    }
-
-    let badge = existing;
-    if (!badge) {
-      badge = document.createElement("span");
-      badge.id = currentStreakId;
-    }
-    if (anchorEl.nextElementSibling !== badge) {
-      anchorEl.after(badge);
-    }
-
-    let mode = info.dir;
+    let mode = info.streakMode;
     let text = "";
-    const arrow = info.dir === "up" ? "↑" : "↓";
     if (info.run >= 2) {
-      text = `${info.pendingLatest ? "前连" : "连"}${arrow}${info.run}`;
+      const label = info.dir === "up" ? "连涨" : "连跌";
+      text = `${info.pendingLatest ? "前" : ""}${label} ${info.run} 期`;
     } else if (info.altRun >= 3) {
       mode = "alt";
-      text = `${info.pendingLatest ? "前连震" : "连震"}${info.altRun}`;
+      text = `${info.pendingLatest ? "前" : ""}交替震荡 ${info.altRun} 期`;
     } else {
-      text = `${info.pendingLatest ? "前" : "连"}${arrow}1`;
+      text = `${info.pendingLatest ? "前期 " : "最新 "}${info.dir === "up" ? "UP" : "DOWN"}`;
     }
 
+    const streakSpan = info.latestStart !== null
+      ? (() => {
+          const count = info.run >= 2 ? info.run : (info.altRun >= 3 ? info.altRun : 1);
+          const firstStart = info.latestStart - (count - 1) * state.duration;
+          return `${formatHHMM(firstStart)}-${formatHHMM(info.latestStart + state.duration)}`;
+        })()
+      : "";
+
     const summaryLine = info.run >= 2
-      ? `当前连续 ${info.dir.toUpperCase()} ${info.run} 期${info.pendingLatest ? "（最近一期结算中）" : ""}`
+      ? `当前连续 ${info.dir.toUpperCase()} ${info.run} 期（${streakSpan}）${info.pendingLatest ? "，最新一期结算中" : ""}`
       : info.altRun >= 3
-        ? `当前连续震荡（UP/DOWN 交替）${info.altRun} 期${info.pendingLatest ? "（最近一期结算中）" : ""}`
-        : `最近一期 ${info.dir.toUpperCase()}${info.pendingLatest ? "（最新一期结算中）" : ""}`;
+        ? `当前交替震荡（UP/DOWN 一替一换）${info.altRun} 期（${streakSpan}）${info.pendingLatest ? "，最新一期结算中" : ""}`
+        : `最近一期 ${info.dir.toUpperCase()}（${streakSpan}）${info.pendingLatest ? "，最新一期结算中" : ""}`;
     const detailLines = info.items.map((x) => {
       const tag = x.dir ? `${x.dir.toUpperCase()}${x.provisional ? "（暂判）" : ""}` : "结算中";
-      return `${formatRange(x.start, state.duration)}  ${tag}`;
+      const mark = info.streakStarts.has(x.start) ? " ← 计入当前" : "";
+      return `${formatRange(x.start, state.duration)}  ${tag}${mark}`;
     });
     const title = `${summaryLine}\n${detailLines.join("\n")}`;
 
@@ -318,23 +336,38 @@
     badge.title = title;
   }
 
-  function findNativeCirclesAnchor(bar) {
+  function findNativePastTarget(bar) {
     const pastBtn = findPastButton(bar);
     if (!pastBtn) return null;
-    // On BTC pages, native "过去" + 4 official circles live inside one rounded pill wrapper.
-    const pill = pastBtn.closest("div.rounded-full") || pastBtn.parentElement;
+    // On BTC pages, native "过去" + 4 unlabeled circles sit together inside one rounded-full wrapper.
+    const pill = pastBtn.closest("div.rounded-full");
     if (pill && pill !== bar && pill.parentElement && pill.querySelectorAll("a[href]").length > 0) {
       return pill;
     }
-    const circles = Array.from(bar.querySelectorAll("a[href]")).filter((anchor) =>
-      !anchor.closest("#price-chart-container") &&
-      !anchor.closest(`#${recentCirclesId}`) &&
-      !anchor.closest("#pm-local-future-pos-strip") &&
-      !anchor.closest("#pm-local-multi-trade") &&
-      Array.from(anchor.classList).some((name) => /^bg-pk-(green|red)-\d+(?:\/\d+)?$/.test(name)) &&
-      anchor.getClientRects().length > 0,
-    );
-    return circles[circles.length - 1] || null;
+    return pastBtn;
+  }
+
+  function mountRecentStrip(bar, box) {
+    const toolbar = document.getElementById("pm-local-trend-toolbar");
+    if (toolbar && toolbar.parentElement === bar) {
+      if (toolbar.previousElementSibling !== box) {
+        toolbar.before(box);
+      }
+      return true;
+    }
+    const pastBtn = findPastButton(bar);
+    const pillRow = pastBtn?.closest("div.relative.z-\\[2\\]") ||
+      Array.from(bar.children).find((el) => el.contains(pastBtn));
+    if (pillRow && pillRow.parentElement === bar) {
+      if (pillRow.nextElementSibling !== box) {
+        pillRow.after(box);
+      }
+      return true;
+    }
+    if (box.parentElement !== bar) {
+      bar.append(box);
+    }
+    return true;
   }
 
   function renderRecentCircles(state) {
@@ -343,58 +376,27 @@
       closePastMenu();
       document.getElementById(pastMenuId)?.remove();
       existing?.remove();
-      document.getElementById(currentStreakId)?.remove();
       restoreHiddenNativePast();
       return;
     }
     const bar = findVisibleBar();
     if (!bar) return;
 
-    if (hasNativeOfficialCircles(bar)) {
-      closePastMenu();
-      document.getElementById(pastMenuId)?.remove();
-      existing?.remove();
-      restoreHiddenNativePast();
-      renderCurrentStreakBadge(state, bar, findNativeCirclesAnchor(bar));
-      return;
-    }
-
-    const pastBtn = findPastButton(bar);
-    if (!pastBtn?.parentElement) {
-      closePastMenu();
-      document.getElementById(currentStreakId)?.remove();
-      return;
-    }
-
     const periodSlug = state.duration === 300 ? "5m" : "15m";
-    const visiblePillStarts = new Set();
-    for (const anchor of bar.querySelectorAll("a[href]")) {
-      if (anchor.closest("#price-chart-container") || anchor.closest(`#${recentCirclesId}`) || anchor.closest("#pm-local-future-pos-strip") || anchor.closest("#pm-local-multi-trade")) continue;
-      if (anchor.getClientRects().length === 0) continue;
-      try {
-        const parsed = new URL(anchor.href, location.origin);
-        const m = parsed.pathname.match(/\/event\/([a-z0-9]+)-updown-(5m|15m)-(\d+)\/?$/i);
-        if (m && m[1].toLowerCase() === state.coinSlug && m[2].toLowerCase() === periodSlug) {
-          visiblePillStarts.add(Number(m[3]));
-        }
-      } catch { /* Ignore malformed href. */ }
-    }
+    const streakInfo = computeCurrentStreak(state.rows, state.slot, state.duration);
 
-    // Align the 4 exposed circles continuously right before any visible ended white pill
-    // (never duplicating a visible white pill and never silently skipping a slot in the middle).
-    let newestCircleStart = state.slot - state.duration;
-    let guard = 0;
-    while (visiblePillStarts.has(newestCircleStart) && guard < 4) {
-      newestCircleStart -= state.duration;
-      guard++;
-    }
-
+    // Always show the exact 4 most recently ended continuous slots right before the current live round.
     const items = [];
-    for (let i = 3; i >= 0; i--) {
-      const start = newestCircleStart - i * state.duration;
+    for (let i = 4; i >= 1; i--) {
+      const start = state.slot - i * state.duration;
       const row = state.rows.get(start);
       const dir = row?.direction === "up" || row?.direction === "down" ? row.direction : null;
-      items.push({ start, direction: dir, provisional: Boolean(row?.provisional) });
+      items.push({
+        start,
+        direction: dir,
+        provisional: Boolean(row?.provisional),
+        inStreak: streakInfo.streakStarts.has(start) ? streakInfo.streakMode : "",
+      });
     }
     const oldestExposedStart = items[0].start;
 
@@ -403,22 +405,22 @@
       box = document.createElement("div");
       box.id = recentCirclesId;
       box.setAttribute("role", "group");
-      box.setAttribute("aria-label", "近期已结束期次结果");
+      box.setAttribute("aria-label", "近期已结束期次（北京时间）");
 
       const myPastBtn = document.createElement("button");
       myPastBtn.type = "button";
       myPastBtn.className = "pm-local-past-btn";
       myPastBtn.setAttribute("aria-expanded", "false");
-      myPastBtn.title = "查看更早历史期次（北京时间，不含右侧已露出的 4 期）";
+      myPastBtn.title = "查看更早历史期次（北京时间，与右侧 4 期无缝衔接不重叠）";
       const lbl = document.createElement("span");
       lbl.textContent = "过去";
       myPastBtn.append(lbl, createChevronSvg());
 
-      const sep = document.createElement("span");
-      sep.className = "pm-local-past-sep";
-
       const dotsWrap = document.createElement("div");
       dotsWrap.className = "pm-local-recent-dots";
+
+      const badge = document.createElement("span");
+      badge.id = currentStreakId;
 
       myPastBtn.addEventListener("click", (event) => {
         event.preventDefault();
@@ -431,7 +433,8 @@
           const lp = langMatch ? langMatch[1] : "";
           const ps = active.duration === 300 ? "5m" : "15m";
           const oldest = Number(box.dataset.oldestExposed) || (active.slot - 4 * active.duration);
-          populatePastMenu(menu, active, oldest, lp, ps);
+          const latestStreak = computeCurrentStreak(active.rows, active.slot, active.duration);
+          populatePastMenu(menu, active, oldest, latestStreak, lp, ps);
           menu.style.display = "flex";
           positionPastMenu(menu);
         } else {
@@ -439,22 +442,26 @@
         }
       });
 
-      box.append(myPastBtn, sep, dotsWrap);
+      box.append(myPastBtn, dotsWrap, badge);
     }
 
-    // Hide the overlapping native "过去" button while our unified zero-overlap pill is mounted.
-    if (!pastBtn.classList.contains(hiddenNativePastClass)) {
-      pastBtn.classList.add(hiddenNativePastClass);
+    // Hide the redundant native "过去" button / unlabeled circle pill on Row 1 while our labeled Beijing-time strip is shown.
+    const nativeTarget = findNativePastTarget(bar);
+    for (const el of document.querySelectorAll(`.${hiddenNativePastClass}`)) {
+      if (el !== nativeTarget) el.classList.remove(hiddenNativePastClass);
     }
-    if (pastBtn.nextElementSibling !== box) {
-      pastBtn.after(box);
+    if (nativeTarget && !nativeTarget.classList.contains(hiddenNativePastClass)) {
+      nativeTarget.classList.add(hiddenNativePastClass);
     }
+
+    mountRecentStrip(bar, box);
 
     const langMatch = location.pathname.match(/^(\/[a-z]{2}(?:-[a-z]{2})?)(?=\/event\/)/i);
     const langPrefix = langMatch ? langMatch[1] : "";
     box.dataset.oldestExposed = String(oldestExposedStart);
 
     const dotsWrap = box.querySelector(".pm-local-recent-dots");
+    const badge = box.querySelector(`#${currentStreakId}`);
     const signature = JSON.stringify([state.key, oldestExposedStart, items]);
     if (box.dataset.signature !== signature || dotsWrap.childElementCount !== items.length) {
       box.dataset.signature = signature;
@@ -466,31 +473,46 @@
         link.dataset.direction = item.direction || "pending";
         link.dataset.start = String(item.start);
         if (item.provisional) link.dataset.provisional = "true";
+        if (item.inStreak) link.dataset.inStreak = item.inStreak;
         link.href = `${langPrefix}/event/${state.coinSlug}-updown-${periodSlug}-${item.start}`;
+
+        const dot = document.createElement("span");
+        dot.className = "pm-local-recent-dot";
+        dot.dataset.direction = item.direction || "pending";
+        if (item.direction) {
+          dot.append(createTriangleSvg(item.direction));
+        } else {
+          dot.textContent = "·";
+        }
+
+        const timeSpan = document.createElement("span");
+        timeSpan.className = "pm-local-recent-time";
+        timeSpan.textContent = formatCompactRange(item.start, state.duration);
+
         const rangeText = formatRange(item.start, state.duration);
+        const streakNote = item.inStreak
+          ? (item.inStreak === "alt" ? " · 属于当前交替震荡" : ` · 属于当前连续 ${item.inStreak.toUpperCase()}`)
+          : "";
         const label = item.direction
-          ? `北京时间 ${rangeText} ${item.direction.toUpperCase()}${item.provisional ? "（暂判）" : ""}`
+          ? `北京时间 ${rangeText} ${item.direction.toUpperCase()}${item.provisional ? "（暂判）" : ""}${streakNote}`
           : `北京时间 ${rangeText} 结算中…`;
         link.setAttribute("aria-label", `${label}，点击查看该期`);
         link.title = `${label}（点击查看该期）`;
-        if (item.direction) {
-          link.append(createTriangleSvg(item.direction));
-        } else {
-          link.textContent = "·";
-        }
+
+        link.append(dot, timeSpan);
         dotsWrap.append(link);
       }
       globalThis.pmLocalSyncDuplicates?.();
     }
 
+    if (badge) buildStreakBadge(badge, state, streakInfo);
+
     if (pastMenuOpen) {
       const menu = ensurePastMenuEl();
-      populatePastMenu(menu, state, oldestExposedStart, langPrefix, periodSlug);
+      populatePastMenu(menu, state, oldestExposedStart, streakInfo, langPrefix, periodSlug);
       menu.style.display = "flex";
       positionPastMenu(menu);
     }
-
-    renderCurrentStreakBadge(state, bar, box);
   }
 
   function render(state) {
@@ -755,8 +777,7 @@
         const panel = document.getElementById(panelId);
         const toolbar = document.getElementById("pm-local-trend-toolbar");
         const bar = findVisibleBar();
-        const needsRecent = bar && !hasNativeOfficialCircles(bar) && Boolean(findPastButton(bar)) &&
-          !document.getElementById(recentCirclesId)?.isConnected;
+        const needsRecent = bar && !document.getElementById(recentCirclesId)?.isConnected;
         if (!panel || !panel.isConnected || (toolbar && panel.parentElement !== toolbar) ||
             needsRecent ||
             active.renderedRevision !== active.revision ||
