@@ -887,8 +887,8 @@ html.pm-local-multi-trade-sidebar #trade-widget {
 #pm-local-multi-trade .pm-local-mt-header {
   display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 4px 4px 6px;
+  gap: 4px;
+  padding: 4px 2px 6px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -896,10 +896,10 @@ html.pm-local-multi-trade-sidebar #trade-widget {
   display: inline-flex;
   align-items: center;
   flex-shrink: 0;
-  height: 24px;
-  padding: 0 7px;
+  height: 23px;
+  padding: 0 6px;
   border-radius: 9999px;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 700;
   letter-spacing: 0.02em;
   text-decoration: none !important;
@@ -911,7 +911,7 @@ html.pm-local-multi-trade-sidebar #trade-widget {
 #pm-local-multi-trade .pm-local-mt-history {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 3px;
   min-width: 0;
   flex: 1;
 }
@@ -920,9 +920,9 @@ html.pm-local-multi-trade-sidebar #trade-widget {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 24px;
-  padding: 0 7px 0 8px;
+  gap: 4px;
+  height: 23px;
+  padding: 0 5px 0 6px;
   box-sizing: border-box;
   border-radius: 9999px;
   background: var(--color-pk-elevated, rgba(128, 128, 128, 0.08));
@@ -933,13 +933,13 @@ html.pm-local-multi-trade-sidebar #trade-widget {
 #pm-local-multi-trade .pm-local-mt-past-btn {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 1.5px;
   padding: 0;
   border: 0;
   background: transparent;
   color: var(--color-pk-content-primary, #1f2937);
   font: inherit;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
@@ -971,7 +971,7 @@ html.pm-local-multi-trade-sidebar #trade-widget {
 #pm-local-multi-trade .pm-local-mt-circles {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
   flex-shrink: 0;
 }
 
@@ -979,8 +979,8 @@ html.pm-local-multi-trade-sidebar #trade-widget {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
   color: #ffffff;
   text-decoration: none !important;
@@ -1021,11 +1021,11 @@ html.pm-local-multi-trade-sidebar #trade-widget {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 24px;
-  padding: 0 6px;
+  height: 23px;
+  padding: 0 5px;
   box-sizing: border-box;
   border-radius: 9999px;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
   line-height: 1;
   white-space: nowrap;
@@ -1133,12 +1133,12 @@ html.dark #pm-local-multi-trade .pm-local-mt-past-menu {
 #pm-local-multi-trade .pm-local-mt-slot {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 24px;
-  padding: 0 6px;
+  gap: 3px;
+  height: 23px;
+  padding: 0 5px;
   box-sizing: border-box;
   border-radius: 9999px;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
   line-height: 1;
   white-space: nowrap;
@@ -1177,7 +1177,7 @@ html.dark #pm-local-multi-trade .pm-local-mt-slot {
 #pm-local-multi-trade .pm-local-mt-meta {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   margin-left: auto;
   flex-shrink: 0;
   font-size: 12px;
@@ -1205,8 +1205,8 @@ html.dark #pm-local-multi-trade .pm-local-mt-slot {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: 21px;
+  height: 21px;
   padding: 0;
   border: 1px solid var(--color-pk-border, rgba(128, 128, 128, 0.22));
   border-radius: 6px;
@@ -1250,16 +1250,61 @@ html.dark #pm-local-multi-trade .pm-local-mt-slot {
 #pm-local-multi-trade .pm-local-mt-loading {
   position: absolute;
   inset: 0;
+  z-index: 2;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 8px;
+  padding: 12px;
+  text-align: center;
   font-size: 13px;
   font-weight: 500;
   color: var(--color-pk-content-secondary, #6b7280);
-  background: var(--color-pk-elevated, rgba(128, 128, 128, 0.06));
-  border: 1px dashed var(--color-pk-border, rgba(128, 128, 128, 0.25));
+  background: var(--color-pk-surface, #ffffff);
+  border: 1px dashed var(--color-pk-border, rgba(128, 128, 128, 0.28));
   border-radius: 14px;
   pointer-events: none;
+}
+
+html.dark #pm-local-multi-trade .pm-local-mt-loading {
+  background: var(--color-pk-elevated, #1d2028);
+}
+
+#pm-local-multi-trade .pm-local-mt-loading[data-state="error"] {
+  pointer-events: auto;
+  color: var(--color-pk-content-primary, #1f2937);
+}
+
+#pm-local-multi-trade .pm-local-mt-retry-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  border: 1px solid #93c5fd;
+  background: #eaf2ff;
+  color: #1d4ed8;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.14s ease;
+}
+
+#pm-local-multi-trade .pm-local-mt-retry-btn:hover {
+  background: #dbeafe;
+}
+
+html.dark #pm-local-multi-trade .pm-local-mt-retry-btn {
+  background: rgba(59, 130, 246, 0.22);
+  border-color: rgba(96, 165, 250, 0.65);
+  color: #bfdbfe;
+}
+
+html.dark #pm-local-multi-trade .pm-local-mt-retry-btn:hover {
+  background: rgba(59, 130, 246, 0.34);
 }
 
 /* Bridged bottom-right order notification toasts forwarded from embedded multi-trade panels. */

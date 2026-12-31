@@ -14,13 +14,18 @@
   const MIN_HEIGHT = 270;
   const MAX_HEIGHT = 640;
   const IFRAME_STAGGER_MS = 380;
+  const REATTACH_BASE_DELAY_MS = 160;
+  const MAX_AUTO_RETRIES = 3;
+  const RETRY_BACKOFF_MS = [700, 1800, 3600];
+  const LOAD_TIMEOUT_MS = 15000;
+  const HYDRATE_TIMEOUT_MS = 10000;
 
   let enabled = false;
   let mainPageReady = document.readyState === "complete";
   let currentRoute = null;
   let lastSyncedKey = "";
   let containerEl = null;
-  let cards = new Map(); // coin -> { card, coinLink, wrap, iframe, loadingEl, ro, lastWidth, lastHeight, reportedSlot, expectedSlot, navTimer, loadTimer, lastAutoSyncAt }
+  let cards = new Map(); // coin -> { card, coinLink, wrap, iframe, loadingEl, loadingTextEl, retryBtn, ro, lastWidth, lastHeight, reportedSlot, expectedSlot, navTimer, loadTimer, retryTimer, watchdogTimer, loadSeq, retryCount, frameReady, loadFailed, lastAutoSyncAt }
   let activeToasts = new Map(); // key (coin:toastId) -> { el, titleEl, bodyEl, iconEl, timer, remainingMs, startedAt, hovering }
   let syncTimer = null;
   let unmountGraceTimer = null;
@@ -393,8 +398,7 @@
     return ALL_COINS.filter((coin) => coin !== route.symbol);
   }
 
-  function destroyCard(coin) {
-    const entry = cards.get(coin);
+  function clearCardTimers(entry) {
     if (!entry) return;
     if (entry.loadTimer) {
       clearTimeout(entry.loadTimer);
@@ -404,6 +408,178 @@
       clearTimeout(entry.navTimer);
       entry.navTimer = null;
     }
+    if (entry.retryTimer) {
+      clearTimeout(entry.retryTimer);
+      entry.retryTimer = null;
+    }
+    if (entry.watchdogTimer) {
+      clearTimeout(entry.watchdogTimer);
+      entry.watchdogTimer = null;
+    }
+  }
+
+  function setCardOverlay(entry, state, text) {
+    if (!entry?.loadingEl) return;
+    if (state === "hidden") {
+      entry.loadingEl.style.display = "none";
+      delete entry.loadingEl.dataset.state;
+      if (entry.retryBtn) entry.retryBtn.style.display = "none";
+      return;
+    }
+    entry.loadingEl.style.display = "";
+    entry.loadingEl.dataset.state = state;
+    if (entry.loadingTextEl) entry.loadingTextEl.textContent = text;
+    if (entry.retryBtn) {
+      entry.retryBtn.style.display = state === "error" ? "" : "none";
+    }
+  }
+
+  function getSameOriginIframeDoc(iframe) {
+    if (!iframe) return null;
+    try {
+      const doc = iframe.contentDocument;
+      if (!doc || !doc.location) return null;
+      if (doc.location.origin !== window.location.origin) return null;
+      return doc;
+    } catch {
+      return null;
+    }
+  }
+
+  function isPolymarketAppDoc(doc) {
+    if (!doc) return false;
+    try {
+      return Boolean(
+        doc.getElementById("__pm_html") ||
+        doc.getElementById("trade-widget") ||
+        doc.querySelector('script[src*="/_next/static/"]'),
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  function isWidgetRenderedInDoc(doc) {
+    if (!doc) return false;
+    try {
+      const tw = doc.getElementById("trade-widget");
+      if (!tw) return false;
+      return tw.getBoundingClientRect().height > 100;
+    } catch {
+      return false;
+    }
+  }
+
+  function handleCardLoadFailure(entry, seq, reason) {
+    if (!enabled || !entry || cards.get(entry.coin) !== entry || entry.loadSeq !== seq || entry.frameReady) {
+      return;
+    }
+    if (entry.watchdogTimer) {
+      clearTimeout(entry.watchdogTimer);
+      entry.watchdogTimer = null;
+    }
+    if (entry.retryTimer) {
+      clearTimeout(entry.retryTimer);
+      entry.retryTimer = null;
+    }
+
+    if (entry.retryCount < MAX_AUTO_RETRIES) {
+      entry.retryCount += 1;
+      const baseDelay = RETRY_BACKOFF_MS[Math.min(entry.retryCount - 1, RETRY_BACKOFF_MS.length - 1)];
+      const coinIdx = Math.max(0, ALL_COINS.indexOf(entry.coin));
+      const delay = baseDelay + coinIdx * 280;
+      const label = reason === "timeout"
+        ? `${entry.coin} 响应较慢，重试中 (${entry.retryCount}/${MAX_AUTO_RETRIES})...`
+        : `${entry.coin} 网络波动，自动重试 (${entry.retryCount}/${MAX_AUTO_RETRIES})...`;
+      setCardOverlay(entry, "loading", label);
+      entry.retryTimer = setTimeout(() => {
+        entry.retryTimer = null;
+        if (!enabled || cards.get(entry.coin) !== entry || entry.loadSeq !== seq || entry.frameReady) return;
+        const latest = parseRoute() || currentRoute;
+        if (latest) {
+          beginCardHardLoad(entry, latest, { delayMs: 0, isRetry: true });
+        }
+      }, delay);
+      return;
+    }
+
+    entry.loadFailed = true;
+    const failMsg = reason === "timeout" ? `${entry.coin} 加载超时` : `${entry.coin} 加载失败`;
+    setCardOverlay(entry, "error", failMsg);
+  }
+
+  function beginCardHardLoad(entry, route, options = {}) {
+    if (!entry || !route) return;
+    const delayMs = Number.isFinite(options.delayMs) ? Math.max(0, options.delayMs) : 0;
+    const isRetry = options.isRetry === true;
+
+    clearCardTimers(entry);
+    const seq = ++entry.loadSeq;
+    entry.expectedSlot = route.slot;
+    entry.reportedSlot = 0;
+    entry.frameReady = false;
+    entry.loadFailed = false;
+    entry.lastWidth = 0;
+    if (!isRetry) entry.retryCount = 0;
+
+    setCardOverlay(
+      entry,
+      "loading",
+      isRetry
+        ? `${entry.coin} 正在重试 (${entry.retryCount}/${MAX_AUTO_RETRIES})...`
+        : `${entry.coin} 加载中...`,
+    );
+
+    const launch = () => {
+      entry.loadTimer = null;
+      if (!enabled || cards.get(entry.coin) !== entry || entry.loadSeq !== seq) return;
+      const latest = parseRoute() || currentRoute || route;
+      entry.expectedSlot = latest.slot;
+      const targetUrl = buildEmbedUrl(latest, entry.coin);
+
+      const assignTarget = () => {
+        if (!enabled || cards.get(entry.coin) !== entry || entry.loadSeq !== seq || !entry.iframe) return;
+        entry.iframe.src = targetUrl;
+        entry.watchdogTimer = setTimeout(() => {
+          entry.watchdogTimer = null;
+          if (!enabled || cards.get(entry.coin) !== entry || entry.loadSeq !== seq || entry.frameReady) return;
+          const doc = getSameOriginIframeDoc(entry.iframe);
+          if (doc && isWidgetRenderedInDoc(doc)) {
+            entry.frameReady = true;
+            entry.loadFailed = false;
+            setCardOverlay(entry, "hidden", "");
+            postWidthToCard(entry, true);
+            return;
+          }
+          handleCardLoadFailure(entry, seq, doc ? "timeout" : "network");
+        }, LOAD_TIMEOUT_MS);
+      };
+
+      // Re-assigning the exact same URL containing a #hash can be a no-op in Chrome after an error page;
+      // bounce through about:blank first so Chrome always performs a fresh navigation.
+      if (entry.iframe && entry.iframe.src === targetUrl) {
+        entry.iframe.src = "about:blank";
+        entry.loadTimer = setTimeout(() => {
+          entry.loadTimer = null;
+          assignTarget();
+        }, 40);
+      } else {
+        assignTarget();
+      }
+    };
+
+    if (delayMs > 0) {
+      entry.loadTimer = setTimeout(launch, delayMs);
+    } else {
+      launch();
+    }
+  }
+
+  function destroyCard(coin) {
+    const entry = cards.get(coin);
+    if (!entry) return;
+    entry.loadSeq += 1;
+    clearCardTimers(entry);
     try { entry.ro?.disconnect(); } catch { /* Ignore. */ }
     try {
       if (entry.iframe) {
@@ -606,7 +782,19 @@
 
     const loadingEl = document.createElement("div");
     loadingEl.className = "pm-local-mt-loading";
-    loadingEl.textContent = `${coin} 加载中...`;
+    loadingEl.dataset.state = "loading";
+
+    const loadingTextEl = document.createElement("span");
+    loadingTextEl.className = "pm-local-mt-loading-text";
+    loadingTextEl.textContent = `${coin} 加载中...`;
+
+    const retryBtn = document.createElement("button");
+    retryBtn.type = "button";
+    retryBtn.className = "pm-local-mt-retry-btn";
+    retryBtn.textContent = "点击重试";
+    retryBtn.style.display = "none";
+
+    loadingEl.append(loadingTextEl, retryBtn);
 
     const iframe = document.createElement("iframe");
     iframe.className = "pm-local-mt-iframe";
@@ -635,6 +823,8 @@
       wrap,
       iframe,
       loadingEl,
+      loadingTextEl,
+      retryBtn,
       ro: null,
       lastWidth: 0,
       lastHeight: DEFAULT_HEIGHT,
@@ -642,21 +832,17 @@
       expectedSlot: route.slot,
       navTimer: null,
       loadTimer: null,
+      retryTimer: null,
+      watchdogTimer: null,
+      loadSeq: 0,
+      retryCount: 0,
+      frameReady: false,
+      loadFailed: false,
       lastAutoSyncAt: 0,
     };
 
-    const startLoad = () => {
-      entry.loadTimer = null;
-      if (!enabled || cards.get(coin) !== entry) return;
-      const latest = parseRoute() || currentRoute || route;
-      entry.expectedSlot = latest.slot;
-      iframe.src = buildEmbedUrl(latest, coin);
-    };
-    if (staggerMs > 0) {
-      entry.loadTimer = setTimeout(startLoad, staggerMs);
-    } else {
-      iframe.src = buildEmbedUrl(route, coin);
-    }
+    cards.set(coin, entry);
+    beginCardHardLoad(entry, route, { delayMs: staggerMs, isRetry: false });
 
     pastBtn.addEventListener("click", (event) => {
       event.preventDefault();
@@ -682,26 +868,68 @@
       openCoinTrend(coin);
     });
 
-    reloadBtn.addEventListener("click", () => {
-      if (entry.loadTimer) {
-        clearTimeout(entry.loadTimer);
-        entry.loadTimer = null;
+    const triggerManualReload = (event) => {
+      if (event) {
+        event.preventDefault();
+        event.stopPropagation();
       }
-      const latest = parseRoute() || route;
-      entry.expectedSlot = latest.slot;
-      entry.reportedSlot = 0;
-      entry.loadingEl.style.display = "";
-      entry.lastWidth = 0;
-      iframe.src = buildEmbedUrl(latest, coin);
-    });
+      const latest = parseRoute() || currentRoute || route;
+      beginCardHardLoad(entry, latest, { delayMs: 0, isRetry: false });
+    };
+
+    reloadBtn.addEventListener("click", triggerManualReload);
+    retryBtn.addEventListener("click", triggerManualReload);
 
     iframe.addEventListener("load", () => {
+      const seq = entry.loadSeq;
       if (!iframe.src || iframe.src === "about:blank") return;
+      if (cards.get(coin) !== entry || entry.frameReady) return;
+
+      const doc = getSameOriginIframeDoc(iframe);
+      if (!doc) {
+        // Cross-origin chrome-error://chromewebdata/ or blocked/aborted network navigation.
+        handleCardLoadFailure(entry, seq, "network");
+        return;
+      }
+      if (doc.location.href === "about:blank") return;
+
+      if (!isPolymarketAppDoc(doc)) {
+        // Re-check briefly in case the HTML shell is still parsing; otherwise retry error page (e.g. 429/502/503).
+        setTimeout(() => {
+          if (!enabled || cards.get(coin) !== entry || entry.loadSeq !== seq || entry.frameReady) return;
+          const latestDoc = getSameOriginIframeDoc(iframe);
+          if (!latestDoc) {
+            handleCardLoadFailure(entry, seq, "network");
+            return;
+          }
+          if (!isPolymarketAppDoc(latestDoc)) {
+            handleCardLoadFailure(entry, seq, "http");
+          }
+        }, 350);
+        return;
+      }
+
       postWidthToCard(entry, true);
       setTimeout(() => postWidthToCard(entry, true), 400);
-      setTimeout(() => {
-        if (entry.loadingEl) entry.loadingEl.style.display = "none";
-      }, 3500);
+
+      // Tighten watchdog once the real Polymarket HTML document has loaded: wait for #trade-widget hydration.
+      if (entry.watchdogTimer) {
+        clearTimeout(entry.watchdogTimer);
+        entry.watchdogTimer = null;
+      }
+      entry.watchdogTimer = setTimeout(() => {
+        entry.watchdogTimer = null;
+        if (!enabled || cards.get(coin) !== entry || entry.loadSeq !== seq || entry.frameReady) return;
+        const latestDoc = getSameOriginIframeDoc(iframe);
+        if (latestDoc && isWidgetRenderedInDoc(latestDoc)) {
+          entry.frameReady = true;
+          entry.loadFailed = false;
+          setCardOverlay(entry, "hidden", "");
+          postWidthToCard(entry, true);
+          return;
+        }
+        handleCardLoadFailure(entry, seq, latestDoc ? "timeout" : "network");
+      }, HYDRATE_TIMEOUT_MS);
     });
 
     if (typeof ResizeObserver === "function") {
@@ -709,11 +937,10 @@
       entry.ro.observe(wrap);
     }
 
-    cards.set(coin, entry);
     return card;
   }
 
-  function navigateCardToRoute(entry, route, forceHardReload = false) {
+  function navigateCardToRoute(entry, route, forceHardReload = false, staggerMs = 0) {
     if (!entry || !route) return;
     const targetUrl = buildEmbedUrl(route, entry.coin);
     const slug = `${entry.coin.toLowerCase()}-updown-${route.period}-${route.slot}`;
@@ -728,18 +955,9 @@
     if (entry.loadTimer && !forceHardReload) {
       return;
     }
-    if (entry.loadTimer) {
-      clearTimeout(entry.loadTimer);
-      entry.loadTimer = null;
-    }
 
-    if (forceHardReload) {
-      entry.reportedSlot = 0;
-      entry.lastWidth = 0;
-      if (entry.loadingEl) entry.loadingEl.style.display = "";
-      if (entry.iframe && entry.iframe.src !== targetUrl) {
-        entry.iframe.src = targetUrl;
-      }
+    if (forceHardReload || entry.loadFailed || !getSameOriginIframeDoc(entry.iframe)) {
+      beginCardHardLoad(entry, route, { delayMs: staggerMs, isRetry: false });
       return;
     }
 
@@ -756,11 +974,8 @@
       posted = false;
     }
 
-    if (!posted && entry.iframe) {
-      entry.reportedSlot = 0;
-      entry.lastWidth = 0;
-      if (entry.loadingEl) entry.loadingEl.style.display = "";
-      entry.iframe.src = targetUrl;
+    if (!posted) {
+      beginCardHardLoad(entry, route, { delayMs: staggerMs, isRetry: false });
       return;
     }
 
@@ -769,11 +984,8 @@
       entry.navTimer = null;
       const latest = parseRoute();
       if (!enabled || !latest || entry.expectedSlot !== latest.slot) return;
-      if (entry.reportedSlot !== latest.slot && entry.iframe) {
-        const latestUrl = buildEmbedUrl(latest, entry.coin);
-        entry.lastWidth = 0;
-        if (entry.loadingEl) entry.loadingEl.style.display = "";
-        entry.iframe.src = latestUrl;
+      if (entry.reportedSlot !== latest.slot) {
+        beginCardHardLoad(entry, latest, { delayMs: 0, isRetry: false });
       }
     }, 1800);
   }
@@ -794,12 +1006,14 @@
     }
 
     // 2. Insert missing cards in canonical order without moving surviving iframes, staggering new loads.
+    const newlyCreated = new Set();
     if (containerEl) {
       let createdIndex = 0;
       for (let i = 0; i < wantedCoins.length; i++) {
         const coin = wantedCoins[i];
         if (cards.has(coin)) continue;
         const cardEl = createCard(route, coin, createdIndex * IFRAME_STAGGER_MS);
+        newlyCreated.add(coin);
         createdIndex++;
         let anchor = null;
         for (let j = i + 1; j < wantedCoins.length; j++) {
@@ -818,18 +1032,21 @@
       }
     }
 
+    let reloadIndex = 0;
     for (const coin of wantedCoins) {
       const entry = cards.get(coin);
       if (!entry) continue;
       entry.coinLink.href = buildMainUrl(route, coin);
       renderCardHistory(entry, route);
+      if (newlyCreated.has(coin)) continue;
 
       if (wasReattached) {
-        // Re-inserting an iframe into the DOM reloads it from its src attribute:
-        // make sure src points to the NEW round so it never reloads an expired round.
-        navigateCardToRoute(entry, route, true);
+        // Stagger surviving iframes after DOM reattach so round rollover never blasts 3 simultaneous SSR fetches.
+        navigateCardToRoute(entry, route, true, REATTACH_BASE_DELAY_MS + reloadIndex * IFRAME_STAGGER_MS);
+        reloadIndex++;
       } else if (slotChanged || entry.expectedSlot !== route.slot) {
-        navigateCardToRoute(entry, route, false);
+        navigateCardToRoute(entry, route, false, reloadIndex * IFRAME_STAGGER_MS);
+        reloadIndex++;
       }
     }
   }
@@ -875,18 +1092,20 @@
 
     const prepForReattach = () => {
       for (const entry of cards.values()) {
-        if (entry.loadTimer) {
-          clearTimeout(entry.loadTimer);
-          entry.loadTimer = null;
-        }
-        const targetUrl = buildEmbedUrl(route, entry.coin);
-        if (entry.iframe && entry.iframe.src !== targetUrl) {
-          entry.iframe.src = targetUrl;
-        }
+        clearCardTimers(entry);
+        entry.loadSeq += 1;
         entry.expectedSlot = route.slot;
         entry.reportedSlot = 0;
+        entry.frameReady = false;
+        entry.loadFailed = false;
+        entry.retryCount = 0;
         entry.lastWidth = 0;
-        if (entry.loadingEl) entry.loadingEl.style.display = "";
+        setCardOverlay(entry, "loading", `${entry.coin} 加载中...`);
+        // Park at about:blank before re-inserting into DOM so Chrome doesn't blast 3 simultaneous
+        // SSR page loads; syncCardsToRoute will schedule staggered loads immediately after attach.
+        if (entry.iframe) {
+          entry.iframe.src = "about:blank";
+        }
       }
     };
 
@@ -1149,8 +1368,19 @@
         }
       }
 
-      if (data.ready && entry.loadingEl) {
-        entry.loadingEl.style.display = "none";
+      if (data.ready) {
+        entry.frameReady = true;
+        entry.loadFailed = false;
+        entry.retryCount = 0;
+        if (entry.watchdogTimer) {
+          clearTimeout(entry.watchdogTimer);
+          entry.watchdogTimer = null;
+        }
+        if (entry.retryTimer) {
+          clearTimeout(entry.retryTimer);
+          entry.retryTimer = null;
+        }
+        setCardOverlay(entry, "hidden", "");
       }
       if (Number.isFinite(data.height) && data.height > 100) {
         const nextH = Math.max(MIN_HEIGHT, Math.min(MAX_HEIGHT, Math.ceil(data.height) + 12));
@@ -1281,8 +1511,24 @@
         if (target) applyLayoutMode(target);
       }
     });
+    const retryFailedCards = () => {
+      if (!enabled || !mainPageReady) return;
+      const route = parseRoute() || currentRoute;
+      if (!route) return;
+      let idx = 0;
+      for (const entry of cards.values()) {
+        if (entry.loadFailed) {
+          beginCardHardLoad(entry, route, { delayMs: idx * IFRAME_STAGGER_MS, isRetry: false });
+          idx++;
+        }
+      }
+    };
+    window.addEventListener("online", retryFailedCards);
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible" && enabled && mainPageReady) scheduleSync(true);
+      if (document.visibilityState === "visible" && enabled && mainPageReady) {
+        scheduleSync(true);
+        retryFailedCards();
+      }
     });
     setInterval(() => {
       checkRouteChange();
