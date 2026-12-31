@@ -338,16 +338,20 @@ html.dark #pm-local-coin-switcher > .pm-local-coin-btn[data-active="true"] .pm-l
   color: #fde68a;
 }
 
-/* Replace Polymarket's ET end-time labels on native timeline pills with Beijing start times without mutating React text nodes. */
-div.relative.flex.flex-col:has(> div > #price-chart-container) a[href*="-updown-"] p[data-pm-bj-time] {
+/* Replace Polymarket's ET end-time labels on native timeline pills and More dropdown items with Beijing start times without mutating React text nodes. */
+div.relative.flex.flex-col:has(> div > #price-chart-container) a[href*="-updown-"] p[data-pm-bj-time],
+[role="menu"] [role="menuitem"] span[data-pm-bj-time],
+[data-slot*="menu"] [role="menuitem"] span[data-pm-bj-time] {
   font-size: 0 !important;
   line-height: 0 !important;
 }
 
-div.relative.flex.flex-col:has(> div > #price-chart-container) a[href*="-updown-"] p[data-pm-bj-time]::after {
+div.relative.flex.flex-col:has(> div > #price-chart-container) a[href*="-updown-"] p[data-pm-bj-time]::after,
+[role="menu"] [role="menuitem"] span[data-pm-bj-time]::after,
+[data-slot*="menu"] [role="menuitem"] span[data-pm-bj-time]::after {
   content: attr(data-pm-bj-time);
   font-size: 13px !important;
-  line-height: 1 !important;
+  line-height: 1.2 !important;
 }
 
 /* Soften Polymarket's native black active round pill to match the gentle blue active theme. */

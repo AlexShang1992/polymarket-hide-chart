@@ -376,6 +376,67 @@
     }
   }
 
+  const bjDateFmt = (() => {
+    try {
+      return new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Shanghai",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      });
+    } catch { return null; }
+  })();
+
+  function formatBeijingDateKey(seconds) {
+    if (bjDateFmt) {
+      try { return bjDateFmt.format(new Date(seconds * 1000)); } catch { /* Fallback below. */ }
+    }
+    const d = new Date(seconds * 1000);
+    return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+  }
+
+  function buildFutureEtToStartMap(duration) {
+    const map = new Map();
+    const nowSlot = Math.floor(Date.now() / (duration * 1000)) * duration;
+    // Cover the next 24 hours of future slots in exact ET (auto-handles EST/EDT DST).
+    const maxSteps = Math.floor(86400 / duration);
+    for (let i = 1; i <= maxSteps; i++) {
+      const startSec = nowSlot + (i - 1) * duration;
+      const endSec = startSec + duration;
+      const hm = etHourMin(endSec);
+      if (hm) {
+        const key = `${hm.hour24}:${hm.minute}`;
+        if (!map.has(key)) map.set(key, startSec);
+      }
+    }
+    return map;
+  }
+
+  function localizeMoreMenuItem(item, etHm, futureMap, todayBjKey) {
+    if (!etHm) return;
+    const startSec = futureMap.get(`${etHm.hour24}:${etHm.minute}`);
+    if (!Number.isFinite(startSec)) return;
+
+    const spans = Array.from(item.querySelectorAll("span"))
+      .filter((s) => !s.closest(`.${MENU_BADGE_CLASS}`));
+    const timeSpan = spans.find((s) => parseMenuEtTime(s.textContent));
+    if (!timeSpan) return;
+
+    const bjStart = formatBeijingTime(startSec);
+    if (timeSpan.dataset.pmBjTime !== bjStart) {
+      timeSpan.dataset.pmBjTime = bjStart;
+    }
+
+    const dateSpan = spans.find((s) => s !== timeSpan && /今日|明日|Today|Tomorrow|·/i.test(s.textContent || ""));
+    if (dateSpan) {
+      const itemDateKey = formatBeijingDateKey(startSec);
+      const dayLabel = itemDateKey === todayBjKey ? "· 今日" : "· 明日";
+      if (dateSpan.dataset.pmBjTime !== dayLabel) {
+        dateSpan.dataset.pmBjTime = dayLabel;
+      }
+    }
+  }
+
   function renderMenuBadges(route) {
     const rawItems = Array.from(document.querySelectorAll(
       '[role="menu"] [role="menuitem"], [role="menu"] a[href], [data-slot*="menu"] [role="menuitem"], [data-slot*="menu"] a[href]',
@@ -398,6 +459,9 @@
       if (hm) byEtHm.set(`${hm.hour24}:${hm.minute}`, entry);
     }
 
+    const futureMap = buildFutureEtToStartMap(route.duration);
+    const todayBjKey = formatBeijingDateKey(Math.floor(Date.now() / 1000));
+
     for (const item of items) {
       let existing = item.querySelector(`.${MENU_BADGE_CLASS}`);
       let entry = null;
@@ -412,9 +476,10 @@
           }
         } catch { /* Ignore malformed href. */ }
       }
-      if (!entry) {
-        const hm = parseMenuEtTime(item.textContent);
-        if (hm) entry = byEtHm.get(`${hm.hour24}:${hm.minute}`) || null;
+      const hm = parseMenuEtTime(item.textContent);
+      if (hm) {
+        localizeMoreMenuItem(item, hm, futureMap, todayBjKey);
+        if (!entry) entry = byEtHm.get(`${hm.hour24}:${hm.minute}`) || null;
       }
 
       if (!entry) {
@@ -476,9 +541,14 @@
 
   function render() {
     const route = parseRoute();
-    const wallet = getWalletAddress();
-    if (!route || !wallet) {
+    if (!route) {
       clearAll();
+      return;
+    }
+    const wallet = getWalletAddress();
+    if (!wallet) {
+      clearAll();
+      renderMenuBadges(route);
       return;
     }
     const bar = findVisibleBar();
@@ -644,8 +714,14 @@
     }, true);
 
     new MutationObserver((changes) => {
+      let hasMenu = false;
       const relevant = changes.some((change) => {
         if (change.addedNodes.length === 0 && change.removedNodes.length === 0) return false;
+        for (const node of change.addedNodes) {
+          if (node instanceof Element && (node.matches('[role="menu"], [data-slot*="menu"]') || node.querySelector?.('[role="menuitem"]'))) {
+            hasMenu = true;
+          }
+        }
         const el = change.target instanceof Element ? change.target : change.target.parentElement;
         if (!el) return true;
         if (el.closest("#trade-widget, #pm-local-streak-stats, #pm-local-trend-toolbar, #pm-local-recent-circles, #pm-local-past-menu, #pm-local-current-streak, #pm-local-future-pos-strip, #pm-local-multi-trade, #pm-local-toast-stack, .pm-local-pos-badge, .pm-local-menu-pos-badge, .pm-local-coin-pos-dot")) {
@@ -653,7 +729,8 @@
         }
         return true;
       });
-      if (relevant) schedule(false);
+      if (hasMenu) schedule(true);
+      else if (relevant) schedule(false);
     }).observe(document.documentElement, { childList: true, subtree: true });
 
     window.addEventListener("popstate", () => schedule(true));
