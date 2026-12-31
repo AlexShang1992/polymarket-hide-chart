@@ -139,7 +139,16 @@
       latestRow = rows.get(latestStart);
     }
     if (!latestRow || !["up", "down"].includes(latestRow.direction)) {
-      return { dir: null, run: 0, altRun: 0, pendingLatest, provisional: false, latestStart: null, items: [] };
+      return {
+        dir: null,
+        run: 0,
+        streakMode: "",
+        streakStarts: new Set(),
+        pendingLatest,
+        provisional: false,
+        latestStart: null,
+        items: [],
+      };
     }
 
     const dir = latestRow.direction;
@@ -492,7 +501,9 @@
   }
 
   function render(state) {
-    renderRecentCircles(state);
+    try {
+      renderRecentCircles(state);
+    } catch { /* Never let recent-strip errors block streak table or history refresh. */ }
     const toolbar = document.getElementById("pm-local-trend-toolbar");
     let panel = document.getElementById(panelId);
     if (!toolbar || !state) { panel?.remove(); return; }
