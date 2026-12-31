@@ -3,12 +3,24 @@
 
   const panelId = "pm-local-streak-stats";
   const recentCirclesId = "pm-local-recent-circles";
+  const pastMenuId = "pm-local-past-menu";
+  const currentStreakId = "pm-local-current-streak";
+  const hiddenNativePastClass = "pm-local-hidden-native-past";
   const cacheKey = "pm-local-streak-history-v1";
   const windows = [["2小时", 7200], ["6小时", 21600], ["24小时", 86400], ["72小时", 259200], ["7天", 604800]];
   const historySeconds = windows[windows.length - 1][1];
+  const PAST_MENU_COUNT = 24;
   let active = null;
   let pending = false;
   let scheduled = false;
+  let pastMenuOpen = false;
+
+  const BJ_HM_FMT = new Intl.DateTimeFormat("zh-CN", {
+    timeZone: "Asia/Shanghai",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
 
   function positive(value) {
     if ((typeof value !== "number" && typeof value !== "string") ||
@@ -65,14 +77,29 @@
   }
 
   function findPastButton(bar) {
-    return bar.querySelector('button[aria-label="View past events"]') ||
-      Array.from(bar.querySelectorAll("button")).find((btn) => /^\s*(过去|Past)\s*$/i.test(btn.textContent || "")) ||
+    return bar.querySelector(`button[aria-label="View past events"]:not(.pm-local-past-btn)`) ||
+      Array.from(bar.querySelectorAll("button")).find((btn) =>
+        !btn.closest(`#${recentCirclesId}`) && /^\s*(过去|Past)\s*$/i.test(btn.textContent || "")) ||
       null;
   }
 
+  function restoreHiddenNativePast() {
+    for (const el of document.querySelectorAll(`.${hiddenNativePastClass}`)) {
+      el.classList.remove(hiddenNativePastClass);
+    }
+  }
+
   function formatHHMM(seconds) {
-    const d = new Date(seconds * 1000);
-    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    try {
+      return BJ_HM_FMT.format(new Date(seconds * 1000));
+    } catch {
+      const d = new Date(seconds * 1000);
+      return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    }
+  }
+
+  function formatRange(start, duration) {
+    return `${formatHHMM(start)}-${formatHHMM(start + duration)}`;
   }
 
   function createTriangleSvg(direction) {
@@ -86,22 +113,258 @@
     return svg;
   }
 
+  function createChevronSvg() {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS ? document.createElementNS(ns, "svg") : document.createElement("svg");
+    svg.setAttribute("viewBox", "0 0 12 12");
+    svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS ? document.createElementNS(ns, "path") : document.createElement("path");
+    path.setAttribute("d", "M2.5 4.5L6 8L9.5 4.5");
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", "currentColor");
+    path.setAttribute("stroke-width", "1.6");
+    path.setAttribute("stroke-linecap", "round");
+    path.setAttribute("stroke-linejoin", "round");
+    svg.append(path);
+    return svg;
+  }
+
+  function computeCurrentStreak(rows, slot, duration) {
+    let latestStart = slot - duration;
+    let pendingLatest = false;
+    let latestRow = rows.get(latestStart);
+    if (!latestRow || !["up", "down"].includes(latestRow.direction)) {
+      pendingLatest = true;
+      latestStart -= duration;
+      latestRow = rows.get(latestStart);
+    }
+    if (!latestRow || !["up", "down"].includes(latestRow.direction)) {
+      return { dir: null, run: 0, altRun: 0, pendingLatest, provisional: false, latestStart: null, items: [] };
+    }
+
+    const dir = latestRow.direction;
+    let run = 0;
+    let runProvisional = false;
+    for (let s = latestStart; s >= slot - historySeconds; s -= duration) {
+      const r = rows.get(s);
+      if (!r || r.direction !== dir) break;
+      run++;
+      if (r.provisional) runProvisional = true;
+    }
+
+    let altRun = 1;
+    let prevDir = dir;
+    let altProvisional = Boolean(latestRow.provisional);
+    for (let s = latestStart - duration; s >= slot - historySeconds; s -= duration) {
+      const r = rows.get(s);
+      if (!r || !["up", "down"].includes(r.direction) || r.direction === prevDir) break;
+      altRun++;
+      prevDir = r.direction;
+      if (r.provisional) altProvisional = true;
+    }
+
+    const items = [];
+    for (let i = 1; i <= 6; i++) {
+      const s = slot - i * duration;
+      const r = rows.get(s);
+      items.push({ start: s, dir: r?.direction || null, provisional: Boolean(r?.provisional) });
+    }
+
+    return {
+      dir,
+      run,
+      altRun,
+      pendingLatest,
+      provisional: run >= 2 ? runProvisional : altProvisional,
+      latestStart,
+      items,
+    };
+  }
+
+  function ensurePastMenuEl() {
+    let menu = document.getElementById(pastMenuId);
+    if (!menu) {
+      menu = document.createElement("div");
+      menu.id = pastMenuId;
+      menu.className = "pm-local-past-menu";
+      menu.style.display = "none";
+      document.body.append(menu);
+    }
+    return menu;
+  }
+
+  function positionPastMenu(menu) {
+    const box = document.getElementById(recentCirclesId);
+    if (!box || !menu) return;
+    const rect = box.getBoundingClientRect();
+    const menuWidth = Math.max(220, menu.offsetWidth || 220);
+    const maxLeft = Math.max(8, window.innerWidth - menuWidth - 8);
+    const left = Math.min(Math.max(8, rect.left), maxLeft);
+    const top = Math.min(window.innerHeight - 80, rect.bottom + 6);
+    menu.style.left = `${Math.round(left)}px`;
+    menu.style.top = `${Math.round(top)}px`;
+  }
+
+  function closePastMenu() {
+    pastMenuOpen = false;
+    const box = document.getElementById(recentCirclesId);
+    const btn = box?.querySelector(".pm-local-past-btn");
+    const menu = document.getElementById(pastMenuId);
+    if (btn) btn.setAttribute("aria-expanded", "false");
+    if (menu) menu.style.display = "none";
+  }
+
+  function populatePastMenu(menu, state, oldestExposedStart, langPrefix, periodSlug) {
+    menu.replaceChildren();
+    const header = document.createElement("div");
+    header.className = "pm-local-past-menu-head";
+    header.textContent = "更早记录 · 北京时间（不含右侧 4 期）";
+    menu.append(header);
+
+    for (let i = 1; i <= PAST_MENU_COUNT; i++) {
+      const start = oldestExposedStart - i * state.duration;
+      const row = state.rows.get(start);
+      const dir = row?.direction === "up" || row?.direction === "down" ? row.direction : null;
+
+      const item = document.createElement("a");
+      item.className = "pm-local-past-item";
+      item.href = `${langPrefix}/event/${state.coinSlug}-updown-${periodSlug}-${start}`;
+
+      const dot = document.createElement("span");
+      dot.className = "pm-local-past-dot";
+      if (dir) {
+        dot.dataset.direction = dir;
+        if (row.provisional) dot.dataset.provisional = "true";
+        dot.append(createTriangleSvg(dir));
+      } else {
+        dot.dataset.direction = "pending";
+        dot.textContent = "·";
+      }
+
+      const timeEl = document.createElement("span");
+      timeEl.className = "pm-local-past-time";
+      timeEl.textContent = formatRange(start, state.duration);
+
+      const tagEl = document.createElement("span");
+      tagEl.className = "pm-local-past-dir";
+      if (dir) {
+        tagEl.dataset.direction = dir;
+        tagEl.textContent = dir === "up" ? "UP" : "DOWN";
+      } else {
+        tagEl.dataset.direction = "pending";
+        tagEl.textContent = "待确认";
+      }
+
+      item.append(dot, timeEl, tagEl);
+      menu.append(item);
+    }
+  }
+
+  function renderCurrentStreakBadge(state, bar, anchorEl) {
+    const existing = document.getElementById(currentStreakId);
+    if (!state || !bar || !anchorEl?.parentElement) {
+      existing?.remove();
+      return;
+    }
+
+    const info = computeCurrentStreak(state.rows, state.slot, state.duration);
+    if (!info.dir) {
+      existing?.remove();
+      return;
+    }
+
+    let badge = existing;
+    if (!badge) {
+      badge = document.createElement("span");
+      badge.id = currentStreakId;
+    }
+    if (anchorEl.nextElementSibling !== badge) {
+      anchorEl.after(badge);
+    }
+
+    let mode = info.dir;
+    let text = "";
+    const arrow = info.dir === "up" ? "↑" : "↓";
+    if (info.run >= 2) {
+      text = `${info.pendingLatest ? "前连" : "连"}${arrow}${info.run}`;
+    } else if (info.altRun >= 3) {
+      mode = "alt";
+      text = `${info.pendingLatest ? "前连震" : "连震"}${info.altRun}`;
+    } else {
+      text = `${info.pendingLatest ? "前" : "连"}${arrow}1`;
+    }
+
+    const summaryLine = info.run >= 2
+      ? `当前连续 ${info.dir.toUpperCase()} ${info.run} 期${info.pendingLatest ? "（最近一期结算中）" : ""}`
+      : info.altRun >= 3
+        ? `当前连续震荡（UP/DOWN 交替）${info.altRun} 期${info.pendingLatest ? "（最近一期结算中）" : ""}`
+        : `最近一期 ${info.dir.toUpperCase()}${info.pendingLatest ? "（最新一期结算中）" : ""}`;
+    const detailLines = info.items.map((x) => {
+      const tag = x.dir ? `${x.dir.toUpperCase()}${x.provisional ? "（暂判）" : ""}` : "结算中";
+      return `${formatRange(x.start, state.duration)}  ${tag}`;
+    });
+    const title = `${summaryLine}\n${detailLines.join("\n")}`;
+
+    const sig = `${mode}|${text}|${info.pendingLatest}|${title}`;
+    if (badge.dataset.signature === sig) return;
+    badge.dataset.signature = sig;
+    badge.dataset.mode = mode;
+    if (info.pendingLatest || info.provisional) {
+      badge.dataset.provisional = "true";
+    } else {
+      delete badge.dataset.provisional;
+    }
+    badge.textContent = text;
+    badge.title = title;
+  }
+
+  function findNativeCirclesAnchor(bar) {
+    const pastBtn = findPastButton(bar);
+    if (!pastBtn) return null;
+    // On BTC pages, native "过去" + 4 official circles live inside one rounded pill wrapper.
+    const pill = pastBtn.closest("div.rounded-full") || pastBtn.parentElement;
+    if (pill && pill !== bar && pill.parentElement && pill.querySelectorAll("a[href]").length > 0) {
+      return pill;
+    }
+    const circles = Array.from(bar.querySelectorAll("a[href]")).filter((anchor) =>
+      !anchor.closest("#price-chart-container") &&
+      !anchor.closest(`#${recentCirclesId}`) &&
+      !anchor.closest("#pm-local-future-pos-strip") &&
+      !anchor.closest("#pm-local-multi-trade") &&
+      Array.from(anchor.classList).some((name) => /^bg-pk-(green|red)-\d+(?:\/\d+)?$/.test(name)) &&
+      anchor.getClientRects().length > 0,
+    );
+    return circles[circles.length - 1] || null;
+  }
+
   function renderRecentCircles(state) {
     const existing = document.getElementById(recentCirclesId);
     if (!state) {
+      closePastMenu();
+      document.getElementById(pastMenuId)?.remove();
       existing?.remove();
+      document.getElementById(currentStreakId)?.remove();
+      restoreHiddenNativePast();
       return;
     }
     const bar = findVisibleBar();
     if (!bar) return;
 
     if (hasNativeOfficialCircles(bar)) {
+      closePastMenu();
+      document.getElementById(pastMenuId)?.remove();
       existing?.remove();
+      restoreHiddenNativePast();
+      renderCurrentStreakBadge(state, bar, findNativeCirclesAnchor(bar));
       return;
     }
 
     const pastBtn = findPastButton(bar);
-    if (!pastBtn?.parentElement) return;
+    if (!pastBtn?.parentElement) {
+      closePastMenu();
+      document.getElementById(currentStreakId)?.remove();
+      return;
+    }
 
     const periodSlug = state.duration === 300 ? "5m" : "15m";
     const visiblePillStarts = new Set();
@@ -117,20 +380,23 @@
       } catch { /* Ignore malformed href. */ }
     }
 
-    const items = [];
-    for (let i = 4; i >= 1; i--) {
-      const start = state.slot - i * state.duration;
-      const row = state.rows.get(start);
-      if (!row || (row.direction !== "up" && row.direction !== "down")) continue;
-      if (row.provisional && visiblePillStarts.has(start)) continue;
-      items.push({ start, direction: row.direction, provisional: Boolean(row.provisional) });
+    // Align the 4 exposed circles continuously right before any visible ended white pill
+    // (never duplicating a visible white pill and never silently skipping a slot in the middle).
+    let newestCircleStart = state.slot - state.duration;
+    let guard = 0;
+    while (visiblePillStarts.has(newestCircleStart) && guard < 4) {
+      newestCircleStart -= state.duration;
+      guard++;
     }
 
-    if (items.length === 0) {
-      existing?.remove();
-      globalThis.pmLocalSyncDuplicates?.();
-      return;
+    const items = [];
+    for (let i = 3; i >= 0; i--) {
+      const start = newestCircleStart - i * state.duration;
+      const row = state.rows.get(start);
+      const dir = row?.direction === "up" || row?.direction === "down" ? row.direction : null;
+      items.push({ start, direction: dir, provisional: Boolean(row?.provisional) });
     }
+    const oldestExposedStart = items[0].start;
 
     let box = existing;
     if (!box) {
@@ -138,33 +404,93 @@
       box.id = recentCirclesId;
       box.setAttribute("role", "group");
       box.setAttribute("aria-label", "近期已结束期次结果");
+
+      const myPastBtn = document.createElement("button");
+      myPastBtn.type = "button";
+      myPastBtn.className = "pm-local-past-btn";
+      myPastBtn.setAttribute("aria-expanded", "false");
+      myPastBtn.title = "查看更早历史期次（北京时间，不含右侧已露出的 4 期）";
+      const lbl = document.createElement("span");
+      lbl.textContent = "过去";
+      myPastBtn.append(lbl, createChevronSvg());
+
+      const sep = document.createElement("span");
+      sep.className = "pm-local-past-sep";
+
+      const dotsWrap = document.createElement("div");
+      dotsWrap.className = "pm-local-recent-dots";
+
+      myPastBtn.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        pastMenuOpen = !pastMenuOpen;
+        myPastBtn.setAttribute("aria-expanded", pastMenuOpen ? "true" : "false");
+        const menu = ensurePastMenuEl();
+        if (pastMenuOpen && active) {
+          const langMatch = location.pathname.match(/^(\/[a-z]{2}(?:-[a-z]{2})?)(?=\/event\/)/i);
+          const lp = langMatch ? langMatch[1] : "";
+          const ps = active.duration === 300 ? "5m" : "15m";
+          const oldest = Number(box.dataset.oldestExposed) || (active.slot - 4 * active.duration);
+          populatePastMenu(menu, active, oldest, lp, ps);
+          menu.style.display = "flex";
+          positionPastMenu(menu);
+        } else {
+          menu.style.display = "none";
+        }
+      });
+
+      box.append(myPastBtn, sep, dotsWrap);
+    }
+
+    // Hide the overlapping native "过去" button while our unified zero-overlap pill is mounted.
+    if (!pastBtn.classList.contains(hiddenNativePastClass)) {
+      pastBtn.classList.add(hiddenNativePastClass);
     }
     if (pastBtn.nextElementSibling !== box) {
       pastBtn.after(box);
     }
 
-    const signature = JSON.stringify([state.key, items]);
-    if (box.dataset.signature === signature && box.childElementCount === items.length) return;
-    box.dataset.signature = signature;
-    box.replaceChildren();
-
     const langMatch = location.pathname.match(/^(\/[a-z]{2}(?:-[a-z]{2})?)(?=\/event\/)/i);
     const langPrefix = langMatch ? langMatch[1] : "";
+    box.dataset.oldestExposed = String(oldestExposedStart);
 
-    for (const item of items) {
-      const link = document.createElement("a");
-      link.className = "pm-local-recent-circle";
-      link.dataset.direction = item.direction;
-      link.dataset.start = String(item.start);
-      if (item.provisional) link.dataset.provisional = "true";
-      link.href = `${langPrefix}/event/${state.coinSlug}-updown-${periodSlug}-${item.start}`;
-      const label = `${formatHHMM(item.start)}-${formatHHMM(item.start + state.duration)} ${item.direction.toUpperCase()}${item.provisional ? "（暂判）" : ""}`;
-      link.setAttribute("aria-label", `${label}，点击查看该期`);
-      link.title = `${label}（点击查看该期）`;
-      link.append(createTriangleSvg(item.direction));
-      box.append(link);
+    const dotsWrap = box.querySelector(".pm-local-recent-dots");
+    const signature = JSON.stringify([state.key, oldestExposedStart, items]);
+    if (box.dataset.signature !== signature || dotsWrap.childElementCount !== items.length) {
+      box.dataset.signature = signature;
+      dotsWrap.replaceChildren();
+
+      for (const item of items) {
+        const link = document.createElement("a");
+        link.className = "pm-local-recent-circle";
+        link.dataset.direction = item.direction || "pending";
+        link.dataset.start = String(item.start);
+        if (item.provisional) link.dataset.provisional = "true";
+        link.href = `${langPrefix}/event/${state.coinSlug}-updown-${periodSlug}-${item.start}`;
+        const rangeText = formatRange(item.start, state.duration);
+        const label = item.direction
+          ? `北京时间 ${rangeText} ${item.direction.toUpperCase()}${item.provisional ? "（暂判）" : ""}`
+          : `北京时间 ${rangeText} 结算中…`;
+        link.setAttribute("aria-label", `${label}，点击查看该期`);
+        link.title = `${label}（点击查看该期）`;
+        if (item.direction) {
+          link.append(createTriangleSvg(item.direction));
+        } else {
+          link.textContent = "·";
+        }
+        dotsWrap.append(link);
+      }
+      globalThis.pmLocalSyncDuplicates?.();
     }
-    globalThis.pmLocalSyncDuplicates?.();
+
+    if (pastMenuOpen) {
+      const menu = ensurePastMenuEl();
+      populatePastMenu(menu, state, oldestExposedStart, langPrefix, periodSlug);
+      menu.style.display = "flex";
+      positionPastMenu(menu);
+    }
+
+    renderCurrentStreakBadge(state, bar, box);
   }
 
   function render(state) {
@@ -445,13 +771,36 @@
   };
 
   window.addEventListener("popstate", () => {
+    closePastMenu();
     active = null;
     render(null);
   });
+  document.addEventListener("click", (event) => {
+    if (!pastMenuOpen) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target || (!target.closest(`#${recentCirclesId}`) && !target.closest(`#${pastMenuId}`))) {
+      closePastMenu();
+    }
+  }, true);
+  window.addEventListener("scroll", () => {
+    if (pastMenuOpen) positionPastMenu(document.getElementById(pastMenuId));
+  }, true);
+  window.addEventListener("resize", () => {
+    if (pastMenuOpen) positionPastMenu(document.getElementById(pastMenuId));
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closePastMenu();
+  });
   setInterval(() => {
-    if (active && !/\/event\/[a-z0-9]+-updown-(5m|15m)-\d+\/?$/i.test(location.pathname)) {
+    if (!active) return;
+    if (!/\/event\/[a-z0-9]+-updown-(5m|15m)-\d+\/?$/i.test(location.pathname)) {
       active = null;
       render(null);
+      return;
+    }
+    const latestSlot = Math.floor(Date.now() / (active.duration * 1000)) * active.duration;
+    if (latestSlot !== active.slot && active.source) {
+      globalThis.pmLocalStreaks.update(active.source);
     }
   }, 2000);
 })();
