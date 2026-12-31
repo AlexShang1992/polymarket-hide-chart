@@ -194,7 +194,7 @@
     const box = document.getElementById(recentCirclesId);
     if (!box || !menu) return;
     const rect = box.getBoundingClientRect();
-    const menuWidth = Math.max(164, menu.offsetWidth || 164);
+    const menuWidth = Math.max(118, menu.offsetWidth || 118);
     const maxLeft = Math.max(8, window.innerWidth - menuWidth - 8);
     const left = Math.min(Math.max(8, rect.left), maxLeft);
     const top = Math.min(window.innerHeight - 80, rect.bottom + 6);
@@ -244,17 +244,20 @@
       timeEl.className = "pm-local-past-time";
       timeEl.textContent = formatHHMM(start);
 
-      const tagEl = document.createElement("span");
-      tagEl.className = "pm-local-past-dir";
-      if (dir) {
+      item.append(dot, timeEl);
+      if (inStreak) {
+        const tagEl = document.createElement("span");
+        tagEl.className = "pm-local-past-dir";
         tagEl.dataset.direction = dir;
-        tagEl.textContent = inStreak ? `${dir === "up" ? "UP" : "DOWN"} · 延续` : (dir === "up" ? "UP" : "DOWN");
-      } else {
+        tagEl.textContent = "延续";
+        item.append(tagEl);
+      } else if (!dir) {
+        const tagEl = document.createElement("span");
+        tagEl.className = "pm-local-past-dir";
         tagEl.dataset.direction = "pending";
         tagEl.textContent = "待确认";
+        item.append(tagEl);
       }
-
-      item.append(dot, timeEl, tagEl);
       menu.append(item);
     }
   }
