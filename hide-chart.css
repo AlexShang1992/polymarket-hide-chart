@@ -1298,3 +1298,183 @@ html.dark #pm-local-multi-trade .pm-local-mt-slot {
   border-radius: 14px;
   pointer-events: none;
 }
+
+/* Bridged bottom-right order notification toasts forwarded from embedded multi-trade panels. */
+#pm-local-toast-stack {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 2147483500;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  max-width: min(370px, calc(100vw - 32px));
+  pointer-events: none;
+  font-family: inherit;
+}
+
+@keyframes pmLocalToastIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes pmLocalToastSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+#pm-local-toast-stack .pm-local-toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  min-width: 240px;
+  padding: 11px 12px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  border: 1px solid var(--color-pk-border, rgba(15, 23, 42, 0.14));
+  border-left: 3px solid #2563eb;
+  background: var(--color-pk-surface, #ffffff);
+  color: var(--color-pk-content-primary, #111827);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.16);
+  pointer-events: auto;
+  animation: pmLocalToastIn 0.16s ease-out;
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+html.dark #pm-local-toast-stack .pm-local-toast {
+  background: var(--color-pk-elevated, #1d2028);
+  border-color: var(--color-pk-border, #34373f);
+  color: var(--color-pk-content-primary, #f5f6f7);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+}
+
+#pm-local-toast-stack .pm-local-toast.pm-local-toast-leaving {
+  opacity: 0;
+  transform: translateY(6px) scale(0.98);
+}
+
+#pm-local-toast-stack .pm-local-toast[data-variant="success"] {
+  border-left-color: #16a34a;
+}
+
+#pm-local-toast-stack .pm-local-toast[data-variant="error"] {
+  border-left-color: #ef4444;
+}
+
+#pm-local-toast-stack .pm-local-toast[data-variant="loading"] {
+  border-left-color: #3b82f6;
+}
+
+#pm-local-toast-stack .pm-local-toast-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  color: #2563eb;
+  background: rgba(37, 99, 235, 0.12);
+}
+
+#pm-local-toast-stack .pm-local-toast[data-variant="success"] .pm-local-toast-icon {
+  color: #16a34a;
+  background: rgba(22, 163, 74, 0.14);
+}
+
+#pm-local-toast-stack .pm-local-toast[data-variant="error"] .pm-local-toast-icon {
+  color: #dc2626;
+  background: rgba(239, 68, 68, 0.14);
+}
+
+#pm-local-toast-stack .pm-local-toast[data-variant="loading"] .pm-local-toast-icon svg {
+  animation: pmLocalToastSpin 0.9s linear infinite;
+}
+
+#pm-local-toast-stack .pm-local-toast-icon svg {
+  width: 13px;
+  height: 13px;
+  display: block;
+}
+
+#pm-local-toast-stack .pm-local-toast-content {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+#pm-local-toast-stack .pm-local-toast-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+#pm-local-toast-stack .pm-local-toast-coin {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 9999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  background: #eaf2ff;
+  color: #1d4ed8;
+  border: 1px solid #93c5fd;
+  flex-shrink: 0;
+}
+
+html.dark #pm-local-toast-stack .pm-local-toast-coin {
+  background: rgba(59, 130, 246, 0.22);
+  border-color: rgba(96, 165, 250, 0.65);
+  color: #bfdbfe;
+}
+
+#pm-local-toast-stack .pm-local-toast-title {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+#pm-local-toast-stack .pm-local-toast-body {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--color-pk-content-secondary, #6b7280);
+  word-break: break-word;
+}
+
+#pm-local-toast-stack .pm-local-toast-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-pk-content-secondary, #6b7280);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+#pm-local-toast-stack .pm-local-toast-close:hover {
+  background: var(--color-button-secondary-bg-hover, rgba(128, 128, 128, 0.14));
+  color: var(--color-pk-content-primary, #111827);
+}

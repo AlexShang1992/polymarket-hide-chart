@@ -541,7 +541,9 @@
   }
 
   async function tryPastResultsFallback(item) {
-    if (results.has(item.key)) return false;
+    // Legacy ?symbol=...&variant=... endpoint returns HTTP 400 on several altcoins (e.g. BNB);
+    // keep it for BTC only while altcoins use lookupOfficialFallback via includeOutcomesBySlug.
+    if (item.current.symbol !== "BTC" || results.has(item.key)) return false;
     const params = item.url.searchParams;
     const iso = (seconds) => new Date(seconds * 1000).toISOString().replace(".000Z", "Z");
     const fbUrl = new URL("/api/past-results", location.origin);
@@ -729,7 +731,7 @@
         if (change.addedNodes.length === 0 && change.removedNodes.length === 0) return false;
         const el = change.target instanceof Element ? change.target : change.target.parentElement;
         if (!el) return true;
-        if (el.closest(`#trade-widget, #pm-local-streak-stats, #pm-local-coin-switcher, #pm-local-recent-circles, #pm-local-past-menu, #pm-local-current-streak, #pm-local-future-pos-strip, #pm-local-multi-trade, .pm-local-pos-badge, .pm-local-menu-pos-badge, .pm-local-coin-pos-dot, .${markerClass}`)) return false;
+        if (el.closest(`#trade-widget, #pm-local-streak-stats, #pm-local-coin-switcher, #pm-local-recent-circles, #pm-local-past-menu, #pm-local-current-streak, #pm-local-future-pos-strip, #pm-local-multi-trade, #pm-local-toast-stack, .pm-local-pos-badge, .pm-local-menu-pos-badge, .pm-local-coin-pos-dot, .${markerClass}`)) return false;
         return true;
       });
       if (relevant) schedule(false);

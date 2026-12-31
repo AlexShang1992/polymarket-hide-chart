@@ -50,56 +50,10 @@
 
   const initialRoute = parseRoute();
 
-  function readPriceSummary() {
-    const container = document.getElementById("price-chart-container");
-    if (!container) return { priceText: "", deltaText: "", deltaDir: "" };
-    const text = (container.innerText || "").replace(/\s+/g, " ").trim();
-    const prices = text.match(/\$[\d,]+(?:\.\d+)?/g) || [];
-    // Typically: 目标价格 $X  当前价格 ▲/▼ $delta $Y
-    let priceText = "";
-    let deltaText = "";
-    let deltaDir = "";
-
-    const curMatch = text.match(/(?:当前价格|Current\s+price)[^$]*(\$\s?[\d,]+(?:\.\d+)?)(?:[^$]*(\$\s?[\d,]+(?:\.\d+)?))?/i);
-    if (curMatch) {
-      if (curMatch[2]) {
-        deltaText = curMatch[1].replace(/\s+/g, "");
-        priceText = curMatch[2].replace(/\s+/g, "");
-      } else {
-        priceText = curMatch[1].replace(/\s+/g, "");
-      }
-    } else if (prices.length > 0) {
-      priceText = prices[prices.length - 1];
-    }
-
-    // Detect up/down arrow color or direction near delta
-    const arrowSvg = container.querySelector('svg[viewBox="0 0 12 12"]');
-    if (arrowSvg && deltaText) {
-      const cls = (arrowSvg.getAttribute("class") || "") + " " + (arrowSvg.parentElement?.className || "");
-      if (/rotate-180|red|down|danger|crimson/i.test(cls)) {
-        deltaDir = "down";
-        deltaText = `▼ ${deltaText}`;
-      } else if (/green|up|emerald|success/i.test(cls)) {
-        deltaDir = "up";
-        deltaText = `▲ ${deltaText}`;
-      } else {
-        // Fallback: compare current vs target price numerically
-        const targetMatch = text.match(/(?:目标价格|Price\s+to\s+beat)[^$]*\$([\d,]+(?:\.\d+)?)/i);
-        const targetNum = targetMatch ? Number(targetMatch[1].replace(/,/g, "")) : NaN;
-        const curNum = priceText ? Number(priceText.replace(/[$,]/g, "")) : NaN;
-        if (Number.isFinite(targetNum) && Number.isFinite(curNum)) {
-          deltaDir = curNum >= targetNum ? "up" : "down";
-          deltaText = `${deltaDir === "up" ? "▲" : "▼"} ${deltaText}`;
-        }
-      }
-    }
-
-    return { priceText, deltaText, deltaDir };
-  }
-
   let observedWidget = null;
   let widgetRo = null;
   let lastPayloadKey = "";
+  let metricsTimer = null;
 
   function postMetrics(force = false) {
     const tw = document.getElementById("trade-widget");
@@ -126,8 +80,7 @@
     const coin = route.coin || initialRoute.coin;
     const period = route.period || initialRoute.period;
     const slot = route.slot || initialRoute.slot;
-    const { priceText, deltaText, deltaDir } = readPriceSummary();
-    const key = `${coin}|${period}|${slot}|${height}|${priceText}|${deltaText}|${deltaDir}`;
+    const key = `${coin}|${period}|${slot}|${height}`;
     if (!force && key === lastPayloadKey) return;
     lastPayloadKey = key;
 
@@ -139,14 +92,27 @@
           period,
           slot,
           height,
-          priceText,
-          deltaText,
-          deltaDir,
           ready: true,
         },
         window.location.origin,
       );
     } catch { /* Ignore if parent navigated away. */ }
+  }
+
+  function scheduleMetrics(immediate = false) {
+    if (immediate) {
+      if (metricsTimer !== null) {
+        clearTimeout(metricsTimer);
+        metricsTimer = null;
+      }
+      postMetrics(false);
+      return;
+    }
+    if (metricsTimer !== null) return;
+    metricsTimer = setTimeout(() => {
+      metricsTimer = null;
+      postMetrics(false);
+    }, 120);
   }
 
   function attachWidgetObserver() {
@@ -157,11 +123,163 @@
     }
     observedWidget = tw;
     if (typeof ResizeObserver === "function") {
-      widgetRo = new ResizeObserver(() => postMetrics(false));
+      widgetRo = new ResizeObserver(() => scheduleMetrics(false));
       widgetRo.observe(tw);
     }
     postMetrics(true);
   }
+
+  // Forward order success / failure / pending toast notifications from Polymarket's
+  // Notifications viewport inside this iframe up to the main page's bottom-right corner.
+  const TOAST_REGION_SEL = 'div[role="region"][aria-label*="Notification"], div[role="region"][aria-label*="通知"], [data-sonner-toaster]';
+  const ERROR_RE = /失败|错误|不足|拒绝|取消|无法|超限|无效|异常|超时|未成交|fail|error|insufficient|reject|cancel|invalid|denied|unable|couldn't|could not|revert|not enough|timeout|unfilled/i;
+  const SUCCESS_RE = /成功|成交|已买入|已卖出|已下单|已完成|已兑现|filled|bought|sold|placed|success|submitted|complete|cashed out|order confirmed/i;
+  const LOADING_RE = /提交中|处理中|下单中|确认中|等待|签名中|submitting|pending|loading|placing|confirming|processing/i;
+  const IGNORE_LINE_RE = /^(close|关闭|dismiss|×|✕|x|notifications?)$/i;
+
+  const observedToastRegions = new WeakSet();
+  const sentToastSignatures = new Map(); // toastId -> signature
+  let toastSeq = 0;
+  let toastScanTimer = null;
+
+  function extractToastLines(el) {
+    const lines = [];
+    const seen = new Set();
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      const parent = node.parentElement;
+      if (!parent) continue;
+      if (parent.closest("svg, style, script, .sr-only")) continue;
+      const btn = parent.closest("button");
+      const raw = (node.textContent || "").replace(/\s+/g, " ").trim();
+      if (!raw || IGNORE_LINE_RE.test(raw)) continue;
+      if (btn && raw.length <= 4) continue;
+      if (!seen.has(raw)) {
+        seen.add(raw);
+        lines.push(raw);
+      }
+    }
+    return lines;
+  }
+
+  function inferToastVariant(el, fullText) {
+    const dataType = (el.getAttribute("data-type") || el.getAttribute("data-variant") || el.dataset?.type || "").toLowerCase();
+    if (dataType.includes("error") || dataType.includes("danger") || dataType.includes("destructive")) return "error";
+    if (dataType.includes("success")) return "success";
+    if (dataType.includes("loading")) return "loading";
+
+    if (ERROR_RE.test(fullText)) return "error";
+    if (SUCCESS_RE.test(fullText)) return "success";
+
+    const htmlHint = el.innerHTML || "";
+    if (/text-pk-(?:content-accent-)?red|bg-pk-red|text-red-|stroke="#(?:ef4444|dc2626|f45b69)/i.test(htmlHint)) {
+      return "error";
+    }
+    if (/text-pk-(?:content-accent-)?green|bg-pk-green|text-green-|emerald|stroke="#(?:16a34a|22c55e|27c98b)/i.test(htmlHint)) {
+      return "success";
+    }
+    if (/animate-spin/i.test(htmlHint) || LOADING_RE.test(fullText)) {
+      return "loading";
+    }
+    return "info";
+  }
+
+  function scanToastRegions() {
+    toastScanTimer = null;
+    const regions = document.querySelectorAll(TOAST_REGION_SEL);
+    if (regions.length === 0) return;
+
+    const route = parseRoute();
+    const coin = route.coin || initialRoute.coin;
+    const activeIds = new Set();
+
+    for (const region of regions) {
+      if (!observedToastRegions.has(region)) {
+        observedToastRegions.add(region);
+        new MutationObserver(() => scheduleToastScan()).observe(region, {
+          childList: true,
+          subtree: true,
+          characterData: true,
+          attributes: true,
+          attributeFilter: ["data-type", "data-variant", "class"],
+        });
+      }
+
+      // Prefer explicit toast item nodes (Base UI / Radix / Sonner); fall back to direct children.
+      const explicit = Array.from(region.querySelectorAll('[role="status"], [role="alert"], [data-sonner-toast], [data-toast], [data-slot="toast"], [data-base-ui-toast]'))
+        .filter((el) => !el.parentElement?.closest('[role="status"], [role="alert"], [data-sonner-toast], [data-toast], [data-slot="toast"], [data-base-ui-toast]'));
+      const candidates = explicit.length > 0
+        ? explicit
+        : (region.matches("ol, ul")
+          ? Array.from(region.children)
+          : Array.from(region.children).flatMap((child) =>
+            child.matches("ol, ul") ? Array.from(child.children) : [child]));
+
+      for (const item of candidates) {
+        if (!(item instanceof Element)) continue;
+        const lines = extractToastLines(item);
+        if (lines.length === 0) continue;
+
+        if (!item.dataset.pmToastId) {
+          item.dataset.pmToastId = String(++toastSeq);
+        }
+        const toastId = item.dataset.pmToastId;
+        activeIds.add(toastId);
+
+        const title = lines[0].slice(0, 120);
+        const body = lines.slice(1).join(" · ").slice(0, 220);
+        const variant = inferToastVariant(item, `${title} ${body}`);
+        const sig = `${variant}|${title}|${body}`;
+        if (sentToastSignatures.get(toastId) === sig) continue;
+        sentToastSignatures.set(toastId, sig);
+
+        try {
+          window.parent.postMessage(
+            {
+              type: "pm-local-embed-toast",
+              coin,
+              toastId,
+              title,
+              body,
+              variant,
+            },
+            window.location.origin,
+          );
+        } catch { /* Ignore if parent navigated away. */ }
+      }
+    }
+
+    // Prune closed toast signatures so map stays tiny.
+    if (sentToastSignatures.size > 30) {
+      for (const id of sentToastSignatures.keys()) {
+        if (!activeIds.has(id)) sentToastSignatures.delete(id);
+      }
+    }
+  }
+
+  function scheduleToastScan() {
+    if (toastScanTimer !== null) return;
+    toastScanTimer = setTimeout(scanToastRegions, 60);
+  }
+
+  window.addEventListener("click", (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target?.closest("#trade-widget button")) return;
+    const route = parseRoute();
+    try {
+      window.parent.postMessage(
+        {
+          type: "pm-local-embed-trade-click",
+          coin: route.coin || initialRoute.coin,
+        },
+        window.location.origin,
+      );
+    } catch { /* Ignore. */ }
+    // Also scan toasts quickly right after an order click.
+    setTimeout(scheduleToastScan, 250);
+    setTimeout(scheduleToastScan, 900);
+  }, true);
 
   window.addEventListener("message", (event) => {
     if (event.origin !== window.location.origin) return;
@@ -207,9 +325,18 @@
     } catch { /* Ignore. */ }
 
     attachWidgetObserver();
-    new MutationObserver(() => {
+    scanToastRegions();
+
+    new MutationObserver((changes) => {
       attachWidgetObserver();
-      postMetrics(false);
+      scheduleMetrics(false);
+      // Detect lazily mounted Notifications portal or direct toast additions.
+      for (const c of changes) {
+        if (c.addedNodes.length > 0) {
+          scheduleToastScan();
+          break;
+        }
+      }
     }).observe(document.body || document.documentElement, {
       childList: true,
       subtree: true,
@@ -218,7 +345,7 @@
     setInterval(() => {
       attachWidgetObserver();
       postMetrics(false);
-    }, 1000);
+    }, 1500);
   }
 
   if (document.readyState === "loading") {

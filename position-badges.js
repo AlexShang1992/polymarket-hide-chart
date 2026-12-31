@@ -106,7 +106,21 @@
     return `${sign}$${Math.abs(n).toFixed(2)}`;
   }
 
-  function formatLocalTime(seconds) {
+  const bjHmFmt = (() => {
+    try {
+      return new Intl.DateTimeFormat("zh-CN", {
+        timeZone: "Asia/Shanghai",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      });
+    } catch { return null; }
+  })();
+
+  function formatBeijingTime(seconds) {
+    if (bjHmFmt) {
+      try { return bjHmFmt.format(new Date(seconds * 1000)); } catch { /* Fallback below. */ }
+    }
     const d = new Date(seconds * 1000);
     return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   }
@@ -137,7 +151,7 @@
     if (etDisplayFmt) {
       try { return etDisplayFmt.format(new Date(seconds * 1000)); } catch { /* Fallback below. */ }
     }
-    return formatLocalTime(seconds);
+    return formatBeijingTime(seconds);
   }
 
   function etHourMin(seconds) {
@@ -340,10 +354,10 @@
       const chip = document.createElement("a");
       chip.className = "pm-local-future-pos-chip";
       chip.href = `${langPrefix}/event/${entry.slug}`;
-      const etText = formatEtTime(entry.end);
+      const bjStart = formatBeijingTime(entry.start);
       const timeEl = document.createElement("span");
       timeEl.className = "pm-local-future-pos-time";
-      timeEl.textContent = etText;
+      timeEl.textContent = bjStart;
       chip.append(timeEl);
       if (entry.up && entry.up.size > 0) {
         const s = document.createElement("span");
@@ -357,7 +371,7 @@
         s.textContent = `↓${formatUsd(entry.down.cost)}`;
         chip.append(s);
       }
-      chip.title = `美东 ${etText}（本地 ${formatLocalTime(entry.start)}-${formatLocalTime(entry.end)}）\n${buildTitle(entry)}\n点击跳转该期`;
+      chip.title = `北京时间 ${bjStart}-${formatBeijingTime(entry.end)}\n${buildTitle(entry)}\n点击跳转该期`;
       strip.append(chip);
     }
   }
@@ -598,6 +612,7 @@
   globalThis.pmLocalPositionBadges = {
     syncDom() { render(); },
     refreshNow() { void fetchPositions(true); },
+    scheduleFastRefresh() { scheduleFastRefresh(); },
   };
 
   function start() {
@@ -633,7 +648,7 @@
         if (change.addedNodes.length === 0 && change.removedNodes.length === 0) return false;
         const el = change.target instanceof Element ? change.target : change.target.parentElement;
         if (!el) return true;
-        if (el.closest("#trade-widget, #pm-local-streak-stats, #pm-local-trend-toolbar, #pm-local-recent-circles, #pm-local-past-menu, #pm-local-current-streak, #pm-local-future-pos-strip, #pm-local-multi-trade, .pm-local-pos-badge, .pm-local-menu-pos-badge, .pm-local-coin-pos-dot")) {
+        if (el.closest("#trade-widget, #pm-local-streak-stats, #pm-local-trend-toolbar, #pm-local-recent-circles, #pm-local-past-menu, #pm-local-current-streak, #pm-local-future-pos-strip, #pm-local-multi-trade, #pm-local-toast-stack, .pm-local-pos-badge, .pm-local-menu-pos-badge, .pm-local-coin-pos-dot")) {
           return false;
         }
         return true;

@@ -248,5 +248,105 @@
       "urlFilter": "||polymarket.com/api/twitter/capi",
       "resourceTypes": ["script", "image", "xmlhttprequest", "ping", "sub_frame", "other"]
     }
+  },
+  {
+    "id": 26,
+    "priority": 1,
+    "action": { "type": "block" },
+    "condition": {
+      "initiatorDomains": ["polymarket.com"],
+      "urlFilter": "||polymarket.com/api/meta/capi",
+      "resourceTypes": ["script", "image", "xmlhttprequest", "ping", "sub_frame", "other"]
+    }
+  },
+  {
+    "id": 27,
+    "priority": 1,
+    "action": { "type": "block" },
+    "condition": {
+      "initiatorDomains": ["polymarket.com"],
+      "urlFilter": "||polymarket.com/_a/batch",
+      "resourceTypes": ["script", "image", "xmlhttprequest", "ping", "sub_frame", "other"]
+    }
+  },
+  {
+    "id": 28,
+    "priority": 1,
+    "action": { "type": "block" },
+    "condition": {
+      "initiatorDomains": ["polymarket.com"],
+      "urlFilter": "||polymarket.com/api/_e/v1/",
+      "resourceTypes": ["script", "image", "xmlhttprequest", "ping", "sub_frame", "other"]
+    }
+  },
+  {
+    "id": 29,
+    "priority": 1,
+    "action": { "type": "block" },
+    "condition": {
+      "initiatorDomains": ["polymarket.com"],
+      "urlFilter": "||polymarket.com/api/braze/sdk-auth",
+      "resourceTypes": ["script", "image", "xmlhttprequest", "ping", "sub_frame", "other"]
+    }
+  },
+  {
+    "id": 30,
+    "priority": 1,
+    "action": { "type": "block" },
+    "condition": {
+      "initiatorDomains": ["polymarket.com"],
+      "urlFilter": "||polymarket.com/api/impact/page-load",
+      "resourceTypes": ["script", "image", "xmlhttprequest", "ping", "sub_frame", "other"]
+    }
+  },
+  {
+    "id": 31,
+    "priority": 1,
+    "action": { "type": "block" },
+    "condition": {
+      "initiatorDomains": ["polymarket.com"],
+      "urlFilter": "||polymarket.com/api/flags/exposure",
+      "resourceTypes": ["script", "image", "xmlhttprequest", "ping", "sub_frame", "other"]
+    }
+  },
+  {
+    "id": 32,
+    "priority": 1,
+    "action": { "type": "block" },
+    "condition": {
+      "initiatorDomains": ["polymarket.com"],
+      "urlFilter": "||polymarket.com/cdn-cgi/speculation",
+      "resourceTypes": ["script", "xmlhttprequest", "ping", "other"]
+    }
+  },
+  {
+    "id": 33,
+    "priority": 1,
+    "action": { "type": "block" },
+    "condition": {
+      "initiatorDomains": ["polymarket.com"],
+      "urlFilter": "||api.dub.co^",
+      "resourceTypes": ["script", "image", "xmlhttprequest", "ping", "sub_frame", "other"]
+    }
+  },
+  {
+    "id": 34,
+    "priority": 1,
+    "action": { "type": "block" },
+    "condition": {
+      "initiatorDomains": ["polymarket.com"],
+      "urlFilter": "||api-iam.intercom.io^",
+      "resourceTypes": ["script", "image", "xmlhttprequest", "ping", "sub_frame", "other"]
+    }
+  },
+  {
+    "id": 35,
+    "priority": 1,
+    "action": { "type": "block" },
+    "condition": {
+      "initiatorDomains": ["polymarket.com"],
+      "urlFilter": "||giphy.com^",
+      "resourceTypes": ["image", "media", "xmlhttprequest", "sub_frame", "other"]
+    }
   }
 ]

@@ -660,7 +660,26 @@
     }
   }
 
+  function seedFromCoinSwitcher(state) {
+    try {
+      const list = globalThis.pmLocalCoinSwitcher?.getRecentOutcomes?.(state.coinSlug, state.slot, state.duration, 0);
+      if (!Array.isArray(list) || list.length === 0) return;
+      let seeded = false;
+      for (const item of list) {
+        if (!Number.isInteger(item?.start) || item.start < state.slot - historySeconds || item.start >= state.slot) continue;
+        if (item.dir !== "up" && item.dir !== "down") continue;
+        const prev = state.rows.get(item.start);
+        if (!prev || prev.provisional) {
+          state.rows.set(item.start, { direction: item.dir, provisional: false });
+          seeded = true;
+        }
+      }
+      if (seeded) state.revision++;
+    } catch { /* Optional cross-script seed. */ }
+  }
+
   async function refreshHistory(state) {
+    seedFromCoinSwitcher(state);
     const starts = [];
     for (let start = state.slot - state.duration; start >= state.slot - historySeconds; start -= state.duration) {
       // Recheck recent results so official publication replaces provisional
@@ -671,40 +690,67 @@
     for (let i = 0; i < starts.length; i += 50) batches.push(starts.slice(i, i + 50));
     state.nextHistoryAt = Date.now() + 15000;
     let failures = 0;
-    // Two read-only requests at a time; the site's limit is 50 slugs/request.
-    for (let i = 0; i < batches.length && active === state; i += 2) {
-      await Promise.all(batches.slice(i, i + 2).map(async (batch) => {
-        const url = new URL("/api/past-results", location.origin);
-        url.search = new URLSearchParams({ includeOutcomesBySlug: "true", outcomesOnly: "true" }).toString();
-        const slugPrefix = `${state.coinSlug}-updown-${state.duration === 300 ? "5m" : "15m"}-`;
-        for (const start of batch) url.searchParams.append("pastEventSlugs", `${slugPrefix}${start}`);
-        try {
-          const data = await getJSON(url);
-          const outcomes = data?.data?.outcomesBySlug;
-          if (data?.status !== "success" || !outcomes || typeof outcomes !== "object" || Array.isArray(outcomes)) throw new Error("History unavailable");
-          if (active !== state) return;
-          let changed = false;
-          for (const start of batch) {
-            const direction = outcomes[`${slugPrefix}${start}`];
-            if (["up", "down"].includes(direction)) {
-              const prev = state.rows.get(start);
-              if (!prev || prev.direction !== direction || prev.provisional) {
-                state.rows.set(start, { direction, provisional: false });
-                changed = true;
-              }
+    let saw429 = false;
+
+    const fetchBatch = async (batch) => {
+      const url = new URL("/api/past-results", location.origin);
+      url.search = new URLSearchParams({ includeOutcomesBySlug: "true", outcomesOnly: "true" }).toString();
+      const slugPrefix = `${state.coinSlug}-updown-${state.duration === 300 ? "5m" : "15m"}-`;
+      for (const start of batch) url.searchParams.append("pastEventSlugs", `${slugPrefix}${start}`);
+      try {
+        const data = await getJSON(url);
+        const outcomes = data?.data?.outcomesBySlug;
+        if (data?.status !== "success" || !outcomes || typeof outcomes !== "object" || Array.isArray(outcomes)) throw new Error("History unavailable");
+        if (active !== state) return;
+        let changed = false;
+        for (const start of batch) {
+          const direction = outcomes[`${slugPrefix}${start}`];
+          if (["up", "down"].includes(direction)) {
+            const prev = state.rows.get(start);
+            if (!prev || prev.direction !== direction || prev.provisional) {
+              state.rows.set(start, { direction, provisional: false });
+              changed = true;
             }
           }
-          if (changed) {
-            state.revision++;
-            render(state);
-          }
-        } catch { failures++; }
-      }));
+        }
+        if (changed) {
+          state.revision++;
+          render(state);
+        }
+      } catch (err) {
+        failures++;
+        if (String(err?.message || "").includes("429")) saw429 = true;
+      }
+    };
+
+    // Phase 1: immediately fetch the latest 50 slots (~4h on 5m) in a single lightweight request
+    // so recent chips, past dropdown, current streak badge, and 2h stats render ASAP.
+    if (batches.length > 0 && active === state) {
+      await fetchBatch(batches[0]);
     }
+
+    // Phase 2: yield briefly on cold start before backfilling 6h-7d history so we don't compete
+    // with main-page auth, orderbook, and trading hydration, and pace batches gently to avoid 429.
+    if (batches.length > 1 && active === state && !saw429) {
+      if (batches.length > 4) {
+        await new Promise((resolve) => setTimeout(resolve, 1200));
+      }
+      for (let i = 1; i < batches.length && active === state && !saw429; i += 2) {
+        await Promise.all(batches.slice(i, i + 2).map(fetchBatch));
+        if (i + 2 < batches.length && active === state && !saw429) {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+      }
+    }
+
     if (active !== state) return;
     const prevSlot = state.rows.get(state.slot - state.duration);
     const confirmed = Boolean(prevSlot && !prevSlot.provisional);
-    state.nextHistoryAt = Date.now() + (confirmed && failures === 0 ? 60000 : 15000);
+    if (saw429) {
+      state.nextHistoryAt = Date.now() + 30000;
+    } else {
+      state.nextHistoryAt = Date.now() + (confirmed && failures === 0 ? 60000 : 15000);
+    }
     const nextError = failures > 0;
     if (state.error !== nextError) {
       state.error = nextError;
@@ -757,6 +803,7 @@
         active = { key, series, coinSlug, slot, duration, source, rows: new Map(), loading: true,
           error: false, nextHistoryAt: 0, nextPriceAt: 0, revision: 0, renderedRevision: -1 };
         loadCache(active);
+        seedFromCoinSwitcher(active);
         schedule();
       } else {
         active.source = source;

@@ -12,7 +12,10 @@
   // When enabled on an active visible 5m/15m round, mute the lagging WS asset subscription
   // (keeping the socket alive so Polymarket's keepAlive stays green) and drive Polymarket's
   // own official bookWorker.api.queueFetchBooks() every ~850ms.
-  const SYNC_INTERVAL_MS = 850;
+  // Main trade page stays crisp at 850ms; embedded companion cards run at 1250ms with small
+  // random stagger so 4 frames never burst CLOB REST /books simultaneously.
+  const SYNC_INTERVAL_MS = isEmbedFrame ? 1250 : 850;
+  const INITIAL_DELAY_MS = isEmbedFrame ? 900 + Math.floor(Math.random() * 350) : 600;
 
   let enabled = document.documentElement?.dataset?.pmLocalRestSync !== "0";
   let savedParams = null;
@@ -153,11 +156,18 @@
   }
 
   function scheduleNext(delayMs = SYNC_INTERVAL_MS) {
-    if (tickTimer !== null) clearTimeout(tickTimer);
+    if (tickTimer !== null) {
+      clearTimeout(tickTimer);
+      tickTimer = null;
+    }
+    // Pause completely while tab is hidden (visibilitychange resumes immediately).
+    if (document.visibilityState !== "visible") return;
     tickTimer = setTimeout(async () => {
       tickTimer = null;
       await step();
-      scheduleNext(SYNC_INTERVAL_MS);
+      if (document.visibilityState === "visible") {
+        scheduleNext(SYNC_INTERVAL_MS);
+      }
     }, delayMs);
   }
 
@@ -174,15 +184,18 @@
 
   window.addEventListener("pm-local-rest-sync-change", syncEnabledFromDom);
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible" && enabled) {
-      scheduleNext(250);
+    if (document.visibilityState === "visible") {
+      if (enabled) scheduleNext(250);
+    } else if (tickTimer !== null) {
+      clearTimeout(tickTimer);
+      tickTimer = null;
     }
   });
   window.addEventListener("popstate", () => {
     if (enabled) scheduleNext(300);
   });
 
-  scheduleNext(600);
+  scheduleNext(INITIAL_DELAY_MS);
 
   try {
     Object.defineProperty(window, "__pmBookRestSyncDebug", {

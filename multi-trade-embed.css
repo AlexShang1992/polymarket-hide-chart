@@ -28,7 +28,9 @@ html.pm-local-embed-mode #trade-widget * {
   visibility: visible !important;
 }
 
-/* Keep dropdown menus, popovers, dialogs (1-Tap menu / Edit modal), and toasts visible. */
+/* Keep dropdown menus, popovers, and dialogs (1-Tap menu / Edit modal) visible.
+ * Toast regions stay hidden inside the clipped iframe because multi-trade-embed.js bridges them
+ * to the main page's bottom-right corner cleanly. */
 html.pm-local-embed-mode [role="menu"],
 html.pm-local-embed-mode [role="menu"] *,
 html.pm-local-embed-mode [role="listbox"],
@@ -40,9 +42,7 @@ html.pm-local-embed-mode [data-floating-ui-portal] *,
 html.pm-local-embed-mode [data-radix-popper-content-wrapper],
 html.pm-local-embed-mode [data-radix-popper-content-wrapper] *,
 html.pm-local-embed-mode [data-base-ui-portal],
-html.pm-local-embed-mode [data-base-ui-portal] *,
-html.pm-local-embed-mode [data-sonner-toaster],
-html.pm-local-embed-mode [data-sonner-toaster] * {
+html.pm-local-embed-mode [data-base-ui-portal] * {
   visibility: visible !important;
 }
 
@@ -61,14 +61,14 @@ html.pm-local-embed-mode #trade-widget {
   box-sizing: border-box !important;
 }
 
-/* Guarantee a crisp, even 4-sided border around the trade card inside each embedded panel. */
-html.pm-local-embed-mode #trade-widget > div > div:first-child {
+/* Guarantee a crisp, even 4-sided border around the actual visible trade card inside each embedded panel. */
+html.pm-local-embed-mode #trade-widget > div > div.bg-pk-elevated {
   border: 1px solid var(--color-pk-border, rgba(15, 23, 42, 0.14)) !important;
   border-radius: 12px !important;
   box-sizing: border-box !important;
 }
 
-/* Keep dialogs & toast notices inside the visible card bounds so wallet cancel/error overlays never stretch or vanish off-card. */
+/* Keep dialogs inside the visible card bounds so wallet cancel/error overlays never stretch or vanish off-card. */
 html.pm-local-embed-mode [role="dialog"] {
   top: 12px !important;
   bottom: auto !important;
@@ -79,15 +79,6 @@ html.pm-local-embed-mode [role="dialog"] {
   max-width: calc(var(--pm-embed-w, 356px) - 16px) !important;
   max-height: 320px !important;
   overflow: auto !important;
-}
-
-html.pm-local-embed-mode [data-sonner-toaster] {
-  top: 6px !important;
-  bottom: auto !important;
-  left: 6px !important;
-  right: auto !important;
-  width: calc(var(--pm-embed-w, 356px) - 12px) !important;
-  max-width: calc(var(--pm-embed-w, 356px) - 12px) !important;
 }
 
 /* Hide TOS footer notice, top coin/title/Up-Down header row, and related-crypto list ONLY inside embedded cards — NEVER hide Buy/Sell buttons or Cash out! */
